@@ -1,7 +1,7 @@
 """``consult_documents`` reads a document WHOLE (P9) — over the REAL in-memory store, whose
 ``read_served`` is the reader path's whole-document read (engram #76).
 
-The owner's order: «quando a persona tiver documentos, o sistema consiga fazer a leitura
+The behaviour: «quando a persona tiver documentos, o sistema consiga fazer a leitura
 completa dele». Measured on a reference host: the best-3 passages carried the expected content
 completely in 16 of 20 labelled questions («summarise the syllabus» missed the curriculum grid),
 reading the documents of the shown passages whole carried it in 20 of 20, and the documents

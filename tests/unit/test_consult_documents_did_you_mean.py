@@ -1,6 +1,6 @@
 """``consult_documents`` — VQD-2(b): a *nothing relevant* carries the sections that may be meant.
 
-The owner's order (29/09): instead of «I did not find it», «did you mean A or B?» — with options
+The behaviour: instead of «I did not find it», «did you mean A or B?» — with options
 taken ONLY from what the system read. Here the source is the passages a negative reading CUT: under
 the floor, or rescued past it by the heading and cut by the evidence gate. Their section titles go
 on the RECORD (``ConsultRecord.suggested_sections``) — a CLOSED list, at most

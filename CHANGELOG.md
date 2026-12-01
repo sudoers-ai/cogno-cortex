@@ -128,7 +128,7 @@ No code or test changes.
 
 ### Added (OFF by default)
 
-- **`DocumentsAccess.suggest_sections`** (default `False`). The owner's order: instead of «I did
+- **`DocumentsAccess.suggest_sections`** (default `False`). The behaviour: instead of «I did
   not find it», «did you mean A or B?» — with options taken only from what the system read.
   Measured on a reference host over the documents source: 5 negatives whose passages came back
   under the floor; in 4 the section that held the answer was among the first three, and in the
@@ -405,7 +405,7 @@ floor even when the section does not hold the answer; it is shown with its prove
   best-3 passages carried the expected content completely in **16/20** («summarise the syllabus»
   got 1 of its 2 blocks, the curriculum grid missing); reading the documents of the shown
   passages whole, **20/20**; the documents served there are small (the largest ~2.1 k tokens).
-  The owner's order: «quando a persona tiver documentos, o sistema consiga fazer a leitura
+  The behaviour: «quando a persona tiver documentos, o sistema consiga fazer a leitura
   completa dele».
 - **`DocumentsAccess.max_whole_chars`** (default `0` = off), **`whole_doc_chars`** (default `0`)
   and **`section_mode`** (default `False`), validated at construction (a whole budget needs a

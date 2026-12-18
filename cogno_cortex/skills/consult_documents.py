@@ -142,6 +142,11 @@ access a budget (``DocumentsAccess.max_whole_chars``; ``0`` = off, the default):
   after=<ordinal>]``;
 * **continuation** — ``document`` + ``after`` read the next slice of that document, and nothing
   else: no search, no embedding;
+* **subject in a document** — ``within_document`` (the id in that same ``[continues: …]`` mark)
+  searches the ``query`` in THAT document's passages only (:meth:`ConsultDocumentsTool.
+  _subject_in_document`), scored by the same floor and gate as any search, and returns passages —
+  so a model that wants ONE point of a document the budget cut jumps to it instead of paging the
+  document in order. The cut mark names both ways;
 * **section mode** (``section_mode``, OFF by default) — for a document longer than
   ``whole_doc_chars``, the UNION of the level-2 blocks that hold its passages. Measured: the
   block of the best passage alone carried the content in 14 of 20, below the passages' 16; the
@@ -417,6 +422,10 @@ class ConsultRecord:
     suggested_sections: tuple[str, ...] = ()
     section_requested: bool = False
     shown_documents: tuple[tuple[str, str], ...] = ()
+    #: This execute was a within-document subject search (``within_document``): the fused search
+    #: kept to ONE document's passages instead of reading it in order. ``False`` on every other
+    #: execute, so a record from before this path reads exactly as it did.
+    subject_in_document: bool = False
 
 
 def _unit(name: str, value: object) -> float:
@@ -674,9 +683,10 @@ _PARAMETERS: dict[str, Any] = {
 }
 
 
-#: The three OPTIONAL arguments of the whole reading (P9), in the schema only when the access
-#: reads documents whole (``DocumentsAccess.max_whole_chars``): without it the schema — and so
-#: the prompt the executor reads — is today's, byte for byte.
+#: The OPTIONAL arguments of the whole reading (P9), in the schema only when the access reads
+#: documents whole (``DocumentsAccess.max_whole_chars``): without it the schema — and so the
+#: prompt the executor reads — is today's, byte for byte. ``whole``/``document``/``after`` read a
+#: document in order; ``within_document`` jumps to a subject inside one, by the search.
 _READING_PARAMETERS: dict[str, Any] = {
     "whole": {"type": "boolean",
               "description": "true when the contact asks for the summary or the complete "
@@ -687,6 +697,12 @@ _READING_PARAMETERS: dict[str, Any] = {
                                 "its [continues: …] mark. Leave it out otherwise."},
     "after": {"type": "integer",
               "description": "Only with document: the after number in the same mark."},
+    "within_document": {"type": "string",
+                        "description": "Only to look a specific subject up INSIDE one document "
+                                       "this tool already showed: the document id in its "
+                                       "[continues: …] mark. The query is then searched in that "
+                                       "document's passages only, instead of reading it page by "
+                                       "page. Leave it out to search every document."},
 }
 
 
@@ -708,8 +724,9 @@ def consult_documents_manifest(description: str, *, reading: bool = False,
     (:func:`describe_documents`), which is why this is a function and not a constant.
 
     ``reading=True`` adds the whole reading's optional arguments (``whole``, ``document``,
-    ``after``) — pass it exactly when the access has a ``max_whole_chars`` budget; without it the
-    parameters are today's, byte for byte. ``sections=True`` adds ``section`` (VQD-2(b)) — pass it
+    ``after``, ``within_document``) — pass it exactly when the access has a ``max_whole_chars``
+    budget; without it the parameters are today's, byte for byte. ``sections=True`` adds
+    ``section`` (VQD-2(b)) — pass it
     exactly when the access has ``suggest_sections``; without it, today's, byte for byte."""
     text = str(description or "").strip()
     if not text:
@@ -879,6 +896,46 @@ def _heading_matches(hit: Any, asked: "Sequence[frozenset[str]]") -> bool:
         if subject and subject <= words:
             return True
     return False
+
+
+def _decide(fused: "Sequence[_Fused]", *, floor: float, lexical: bool, limit: int,
+            lexical_evidence_floor: float, asked: "Sequence[frozenset[str]]",
+            ) -> "tuple[list[_Fused], int, list[_Fused], Optional[float], Optional[str]]":
+    """Which fused passages PASS — the floor, its ONE heading exception, and the lexical-evidence
+    gate — as ``(passed, below_floor, rescued, lexical_evidence, cut_by)``.
+
+    ONE decision for every caller (the main search and the within-document subject search), so a
+    passage passes by the same rule wherever the hits came from:
+
+    * the floor cuts a fused score below ``floor``; in HYBRID mode, a passage below it whose
+      SECTION heading names the question is RESCUED (:func:`_heading_matches`), but only into a
+      slot the floor left empty, so every rescued passage is one the answer shows and the order
+      stays the score's (all of them sit below everything that cleared the floor);
+    * the second gate, in HYBRID mode, over the WHOLE set that cleared the floor (a rescued
+      passage included), never its first one: at least one must share the question's words
+      (``lexical_score`` ≥ ``lexical_evidence_floor``), or the reading is *nothing relevant* and
+      ``cut_by`` is :data:`CUT_LEXICAL_EVIDENCE`; with none clearing it, :data:`CUT_FLOOR`.
+
+    ``passed`` is ``[]`` on a cut, else the best ``limit``. ``lexical_evidence`` is the gate's
+    support (``None`` on a lexical result or an empty clear)."""
+    cleared = [f for f in fused if f.score >= floor]
+    below = len(fused) - len(cleared)
+    rescued: list[_Fused] = []
+    if not lexical and len(cleared) < limit:
+        rescued = [f for f in fused if f.score < floor
+                   and _heading_matches(f.hit, asked)][:limit - len(cleared)]
+        if rescued:
+            cleared = cleared + rescued
+    support: Optional[float] = None
+    cut: Optional[str] = None
+    if not cleared:
+        cut = CUT_FLOOR
+    elif not lexical:
+        support = max(float(f.hit.lexical_score) for f in cleared)
+        if support < lexical_evidence_floor:
+            cut = CUT_LEXICAL_EVIDENCE
+    passed = [] if cut else cleared[:limit]
+    return passed, below, rescued, support, cut
 
 
 def _clip(text: str, limit: int) -> str:
@@ -1147,8 +1204,10 @@ def _doc_ref(read: _Read) -> str:
 
 def _continue_mark(document_id: str, after: int) -> str:
     doc = _ID_UNSAFE.sub("_", str(document_id))
-    return (f"\n[continues: document={doc}, after={int(after)}] — the document goes on: to "
-            f"read the rest, call {CONSULT_DOCUMENTS} again with this document and after.")
+    return (f"\n[continues: document={doc}, after={int(after)}] — the document goes on. To read "
+            f"it in order, call {CONSULT_DOCUMENTS} again with this document and after; to find a "
+            f"specific point instead, call it with this document as within_document and a query "
+            f"naming what you need.")
 
 
 def _document_head(i: int, read: _Read, what: str, ns: "set[str]") -> _Head:
@@ -1345,11 +1404,14 @@ class ConsultDocumentsTool(BaseTool):
     whole: bool = False
     document: str = ""
     after: Optional[int] = None
+    #: The id of ONE document to search a subject INSIDE (P9) — read ONLY when the access has a
+    #: whole budget; with none it is ignored like any other extra.
+    within_document: str = ""
     #: VQD-2(b): a section title to read — read ONLY when the access suggests sections; with it
     #: off it is ignored like any other extra.
     section: str = ""
 
-    @field_validator("query", "document", "section", mode="before")
+    @field_validator("query", "document", "within_document", "section", mode="before")
     @classmethod
     def _as_text(cls, value: Any) -> str:
         # The schema says string; a model that sends a number must not crash the turn.
@@ -1386,10 +1448,21 @@ class ConsultDocumentsTool(BaseTool):
             # configuration slip a contact would believe — about the business.
             return _error("The documents are not available right now — do not treat this as "
                           "'the documents do not say'.", "config_error: no documents access")
+        if access.max_whole_chars and self.within_document.strip():
+            return await self._subject_in_document(access)
         if access.max_whole_chars and self.document.strip():
             return await self._continue(access)
         if access.suggest_sections and self.section.strip():
             return await self._read_section(access)
+        return await self._search_all(access)
+
+    async def _search_all(self, access: DocumentsAccess) -> SkillResult:
+        """The normal search: the ``query`` (and the contact's own words) over ALL of this
+        reader's documents, at ``access.limit``, fused and decided by :func:`_decide`, then
+        rendered as passages or — with a whole budget — composed whole. The dispatch in
+        :meth:`run` ends here, and so does the within-document search when the named document
+        holds nothing (the subject lives in ANOTHER document, or a title was passed where the id
+        goes)."""
         variants = _variants(self.query, access.user_text)
         if not variants:
             return _error("Say what to look up in the documents.", "empty_query")
@@ -1445,32 +1518,13 @@ class ConsultDocumentsTool(BaseTool):
         lexical = not vectors or KB_EMBED_SPACE_UNAVAILABLE in marks
         floor = access.lexical_floor if lexical else access.hybrid_floor
         fused = _fuse(results, lexical=lexical)
-        cleared = [f for f in fused if f.score >= floor]
-        below = len(fused) - len(cleared)
-        # The floor's ONE exception (module docstring, *Evidence by the HEADING*): in hybrid mode,
-        # a passage below the floor whose SECTION heading the question names passes — only into a
-        # slot the floor left empty, so every passage it lets in is one the answer shows, and the
-        # order stays the score's (all of them sit below everything that cleared the floor).
-        rescued: list[_Fused] = []
-        if not lexical and len(cleared) < access.limit:
-            asked = [lexical_terms(text) for _, text in variants]
-            rescued = [f for f in fused if f.score < floor
-                       and _heading_matches(f.hit, asked)][:access.limit - len(cleared)]
-            if rescued:
-                cleared = cleared + rescued
-        # The second gate (module docstring): in hybrid mode, over the WHOLE set that cleared the
-        # floor (a heading's passage included) — never its first passage — at least one must share
-        # the question's words. It only decides; what is shown, and in which order, is what the
-        # floor (and its heading exception) alone would show.
-        support: Optional[float] = None
-        cut: Optional[str] = None
-        if not cleared:
-            cut = CUT_FLOOR
-        elif not lexical:
-            support = max(float(f.hit.lexical_score) for f in cleared)
-            if support < access.lexical_evidence_floor:
-                cut = CUT_LEXICAL_EVIDENCE
-        passed = [] if cut else cleared[:access.limit]
+        # The floor, its ONE heading exception and the lexical-evidence gate — ONE decision
+        # (:func:`_decide`, module docstring, *Evidence by the HEADING* and *A second gate*),
+        # shared with the within-document subject search (:meth:`_subject_in_document`).
+        passed, below, rescued, support, cut = _decide(
+            fused, floor=floor, lexical=lexical, limit=access.limit,
+            lexical_evidence_floor=access.lexical_evidence_floor,
+            asked=[lexical_terms(text) for _, text in variants])
         usage = {"embedding_tokens": tokens, "embedding_calls": calls}
         base = ConsultRecord(embed_model=access.embed_model, embedding_tokens=tokens,
                              embedding_calls=calls, usage_reported=reported,
@@ -1529,6 +1583,113 @@ class ConsultDocumentsTool(BaseTool):
         return SkillResult(skill_name=CONSULT_DOCUMENTS, status="success", payload=payload,
                            evidence=evidence + extra + [f"chunk={f.hit.id}" for f in passed],
                            usage=usage)
+
+    async def _subject_in_document(self, access: DocumentsAccess) -> SkillResult:
+        """Look a SUBJECT up INSIDE one document the tool already showed — ``within_document``,
+        the id in a ``[continues: …]`` mark — instead of paging that document in order.
+
+        The SAME fused search as :meth:`run` (both texts, one scale, the embedder's failure
+        degrading to words), at :data:`MAX_LIMIT`, then kept to the passages of THAT document
+        only before the floor, scored by the SAME decision (:func:`_decide`). The store applies
+        this reader's profile on the search, so a ``within_document`` the model forged (another
+        profile's, a draft, another owner's, a made-up id) matches no passage and reads *nothing
+        relevant* — the answer never says which it was. Passages only: the point is to NOT read
+        the whole document again."""
+        names = _names(access.tool_names)
+        target = self.within_document.strip()
+        variants = _variants(self.query, access.user_text)
+        if not variants:
+            return _error("Say what to look up in the document.", "empty_query")
+
+        vectors: list[list[float]] = []
+        tokens = calls = 0
+        reported = True
+        embedder_ok = True
+        dim = getattr(access.store, "embedding_dim", None)
+        for _, text in variants:
+            calls += 1
+            try:
+                vector, used, known = await _embed(access.embedder, text)
+            except Exception as exc:  # noqa: BLE001 — the embedder only helps FIND
+                logger.warning("event=consult_documents_embed_unavailable error=%s",
+                               type(exc).__name__)
+                reported = False
+                embedder_ok = False
+                break
+            tokens += used
+            reported = reported and known
+            if dim is not None and len(vector) != int(dim):
+                logger.warning("event=consult_documents_embed_unavailable error=width "
+                               "got=%d want=%d", len(vector), int(dim))
+                embedder_ok = False
+                break
+            vectors.append(vector)
+        if not embedder_ok:
+            vectors = []                       # all or none: ONE scale for both searches
+        local = () if embedder_ok else (EMBED_UNAVAILABLE,)
+
+        results: list[tuple[str, Any]] = []
+        try:
+            for variant, text in variants:
+                query_vector = vectors[len(results)] if vectors else None
+                result = await access.store.search(
+                    access.owner_key, profile=access.profile, text=text, vector=query_vector,
+                    embed_model=access.embed_model if query_vector is not None else None,
+                    limit=MAX_LIMIT)
+                results.append((variant, result))
+        except Exception as exc:  # noqa: BLE001 — a broken store is not "nothing written"
+            logger.warning("event=consult_documents_search_failed error=%s", type(exc).__name__)
+            self._record(access, ConsultRecord(
+                embed_model=access.embed_model, embedding_tokens=tokens, embedding_calls=calls,
+                usage_reported=reported, variants=tuple(v for v, _ in variants),
+                lexical=not vectors, floor=access.lexical_floor if not vectors
+                else access.hybrid_floor, outcome=OUTCOME_SEARCH_FAILED, degradations=local,
+                subject_in_document=True))
+            return _error("The document search failed — do not treat this as 'the documents "
+                          "do not say'.", f"search_failed: {type(exc).__name__}")
+
+        marks = tuple(sorted({m for _, r in results for m in (r.degradations or ())}))
+        lexical = not vectors or KB_EMBED_SPACE_UNAVAILABLE in marks
+        floor = access.lexical_floor if lexical else access.hybrid_floor
+        # Kept to the ONE document the model named — every other document's passages are dropped
+        # BEFORE the floor, so the decision is this document's own.
+        fused = [f for f in _fuse(results, lexical=lexical) if str(f.hit.document_id) == target]
+        passed, below, rescued, support, cut = _decide(
+            fused, floor=floor, lexical=lexical, limit=access.limit,
+            lexical_evidence_floor=access.lexical_evidence_floor,
+            asked=[lexical_terms(text) for _, text in variants])
+        usage = {"embedding_tokens": tokens, "embedding_calls": calls}
+        base = ConsultRecord(
+            embed_model=access.embed_model, embedding_tokens=tokens, embedding_calls=calls,
+            usage_reported=reported, variants=tuple(v for v, _ in variants), lexical=lexical,
+            floor=floor, outcome=OUTCOME_NOTHING_RELEVANT, degradations=tuple(marks) + local,
+            below_floor=below, lexical_evidence=None if support is None else round(support, 6),
+            cut_by=cut, heading_match=len(rescued), subject_in_document=True)
+        evidence = ["within_document", f"variants={'+'.join(base.variants)}",
+                    f"floor={'lexical' if lexical else 'hybrid'}:{floor:g}",
+                    f"hits={len(passed)}", f"below_floor={below}"] + \
+                   ([f"heading_match={len(rescued)}"] if rescued else []) + \
+                   ([f"lexical_evidence={support:g}"] if support is not None else []) + \
+                   ([f"cut_by={cut}"] if cut else []) + \
+                   [f"degraded={m}" for m in base.degradations]
+        if not passed:
+            # Nothing INSIDE the named document — the subject may live in ANOTHER document, or a
+            # title was passed where the id goes. Fall back to the normal search over ALL of this
+            # reader's documents (the SAME profile/owner reach, so a forged id still surfaces
+            # nothing it could not read and the answer never says which document it was) and
+            # return that, instead of the general negative over a single document.
+            return await self._search_all(access)
+        payload, shown, documents = _render(
+            [f.hit for f in passed], names=names, max_excerpt_chars=access.max_excerpt_chars,
+            max_answer_chars=access.max_answer_chars)
+        self._record(access, replace(
+            base, outcome=OUTCOME_HITS, hit_ids=tuple(str(f.hit.id) for f in passed),
+            hit_variants=tuple(f.variant for f in passed),
+            scores=tuple(round(f.score, 6) for f in passed),
+            lexical_scores=tuple(round(float(f.hit.lexical_score), 6) for f in passed),
+            shown=shown, mode=MODE_PASSAGES, shown_documents=documents))
+        return SkillResult(skill_name=CONSULT_DOCUMENTS, status="success", payload=payload,
+                           evidence=evidence + [f"chunk={f.hit.id}" for f in passed], usage=usage)
 
     async def _continue(self, access: DocumentsAccess) -> SkillResult:
         """The next slice of a document a previous answer CUT — ``document`` + ``after`` from its

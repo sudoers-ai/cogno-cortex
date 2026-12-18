@@ -397,7 +397,10 @@ async def test_the_optional_arguments_are_in_the_schema_only_when_the_access_rea
     today = consult_documents_manifest("Search.").parameters
     assert set(today["properties"]) == {"query"}
     reading = consult_documents_manifest("Search.", reading=True).parameters
-    assert set(reading["properties"]) == {"query", "whole", "document", "after"}
+    assert set(reading["properties"]) == {"query", "whole", "document", "after",
+                                          "within_document"}
+    assert "that document's passages only" in \
+        reading["properties"]["within_document"]["description"]
     assert "summary or the complete content of a document" in \
         reading["properties"]["whole"]["description"]
     assert reading["required"] == ["query"]

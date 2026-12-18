@@ -1,5 +1,36 @@
 # Changelog
 
+## Unreleased — a subject INSIDE one document: `within_document` instead of paging it in order
+
+### Added (only with a whole-reading budget)
+
+- **`within_document`** — an optional argument on `consult_documents`, in the schema only when the
+  access has a whole-reading budget (`max_whole_chars`). It takes the id in a `[continues: …]`
+  mark and searches the `query` in THAT document's passages only: the same fused search as a
+  normal consult (both texts, one scale, the embedder's failure degrading to words), run at
+  `MAX_LIMIT` and kept to the one document before the floor, scored by the same
+  floor/heading/evidence decision (`_decide`, shared with the main path). It returns passages, so
+  the model jumps to a subject deep in a long document instead of paging everything before it. The
+  cut mark now names both ways to go on — the next page and the subject search.
+- **The store applies the reader's profile on the search**, so a `within_document` the model
+  forged (another profile's document, a draft, another owner's, a made-up id) matches no passage,
+  and the answer never says which document it was.
+- **When the named document holds nothing, the search falls back** to the normal cross-document
+  search over all of this reader's documents (the same profile/owner reach) and returns that — so
+  a subject that lives in ANOTHER document, or a title passed where the id goes, reaches its answer
+  instead of the general negative over a single document. A forged id still surfaces nothing it
+  could not read.
+- **`ConsultRecord.subject_in_document`** — `True` on a within-document search that stayed inside
+  the named document; the fallback records the normal consult instead.
+
+### Unchanged
+
+Without a whole-reading budget `within_document` is ignored like any other extra, and every other
+record and payload is byte for byte what it was.
+
+- Docs: `docs/CONSULT_DOCUMENTS.md`.
+- Tests: `tests/unit/test_consult_documents_subject_in_document.py`.
+
 ## Unreleased — docs: what 0.1.2 brought, re-checked against the code (docs only)
 
 No code or test changes.

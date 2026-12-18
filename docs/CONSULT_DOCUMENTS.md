@@ -47,7 +47,7 @@ from cogno_cortex.skills.consult_documents import (
 | `max_excerpt_chars`, `max_answer_chars` | the budget (defaults 2400 / 7200) |
 | `tool_names` | the turn's exposed tool set, for `sanitize_untrusted` |
 | `records` | a list the host pre-placed; one `ConsultRecord` is appended per call |
-| `max_whole_chars` | the budget of an answer that reads documents whole (P9); `0` (default) = off — no `whole`/`document`/`after` in the schema, the passages byte for byte; when set, ≥ `MIN_ANSWER_CHARS` and the store must have `read_served` |
+| `max_whole_chars` | the budget of an answer that reads documents whole (P9); `0` (default) = off — no `whole`/`document`/`after`/`within_document` in the schema, the passages byte for byte; when set, ≥ `MIN_ANSWER_CHARS` and the store must have `read_served` |
 | `whole_doc_chars` | a document of the passed passages with at most this much text is read whole without being asked (`0` = only on `whole: true`); ≤ `max_whole_chars` |
 | `section_mode` | for a document longer than `whole_doc_chars`, the union of the level-2 blocks holding its passages; `False` by default (see *Reading a document whole*) |
 | `suggest_sections` | VQD-2(b): a *nothing relevant* records the section titles it cut that share a word with the question, and the schema offers `section`; `False` by default — schema, payloads and records byte for byte (see *«Did you mean…?» over a negative*) |
@@ -248,6 +248,20 @@ documents of the shown passages whole in 20 — the documents served there were 
 * **Continuation.** `document` + `after` (from that mark) read the next slice — no search, no
   embedding, the overlap with the slice before said once. Past the end: a success that says the
   reading had reached its end.
+* **Subject in a document.** `within_document` (the id in that same `[continues: …]` mark)
+  searches the `query` in THAT document's passages only, scored by the SAME floor and
+  lexical-evidence gate as any search (`_decide`, one decision for every path), and returns
+  passages — `mode=passages`, the record `subject_in_document=True`, the evidence line opens
+  `within_document`. The fused search runs at `MAX_LIMIT` and is kept to the one document BEFORE
+  the floor, so a model that wants ONE point of a document the budget cut jumps to it instead of
+  paging it in order. When the named document holds no passage — the subject lives in ANOTHER
+  document, or a title was passed where the id goes — the search FALLS BACK to the normal
+  cross-document search over all of this reader's documents (`subject_in_document` then records
+  the normal consult, not the within one) and returns that, instead of a negative over a single
+  document. The store applies the reader's profile on the within-document search AND the fallback,
+  so a forged `within_document` (another profile's, a draft, another owner's, a made-up id)
+  surfaces nothing it could not read and the answer never says which it was. The cut mark names
+  both the in-order read and this one.
 * **Section mode** (`section_mode`, OFF by default): for a document longer than
   `whole_doc_chars`, the UNION of the level-2 blocks (`heading_path[:2]`) of ALL its shown
   passages, `[…]` between blocks that are not contiguous. The block of the best passage alone

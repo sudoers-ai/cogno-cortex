@@ -1628,7 +1628,7 @@ class ConsultDocumentsTool(BaseTool):
             vectors = []                       # all or none: ONE scale for both searches
         local = () if embedder_ok else (EMBED_UNAVAILABLE,)
 
-        results = []
+        results: list[tuple[str, Any]] = []
         try:
             for variant, text in variants:
                 query_vector = vectors[len(results)] if vectors else None

@@ -86,7 +86,7 @@ def hybrid(st, **kw) -> DocumentsAccess:
 
 
 _NOT_ON_MAIN = frozenset({"heading_match", "suggested_sections", "section_requested",
-                          "shown_documents"})
+                          "shown_documents", "subject_in_document"})
 
 
 def legacy_digest(record, result, doc: str) -> str:
@@ -98,7 +98,9 @@ def legacy_digest(record, result, doc: str) -> str:
     the control below asserts, so leaving them out hides nothing) and ``shown_documents`` (the
     documents the payload names: it is NOT at its default on a reading with hits, and it is left
     out because it only repeats what the payload — digested here whole — already says;
-    ``tests/unit/test_consult_documents_shown_documents.py`` holds it to that payload)."""
+    ``tests/unit/test_consult_documents_shown_documents.py`` holds it to that payload) — and
+    ``subject_in_document`` (the within-document subject search, at its default ``False`` on every
+    path here)."""
     fields = {k: v for k, v in dataclasses.asdict(record).items() if k not in _NOT_ON_MAIN}
     blob = json.dumps({"record": fields, "payload": result.payload,
                        "evidence": list(result.evidence)}, sort_keys=True, ensure_ascii=False)

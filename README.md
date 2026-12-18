@@ -145,7 +145,9 @@ snippet above, each OFF until it asks (the wiring is in
 
 - **the whole-document read** (#13): `DocumentsAccess(max_whole_chars=…, whole_doc_chars=…)`
   reads the documents of the shown passages whole, up to a budget, and adds the optional
-  `whole`/`document`/`after` arguments to the schema; it needs a store with `read_served`
+  `whole`/`document`/`after`/`within_document` arguments to the schema (the last searches the
+  query inside one named document, so the model jumps to a subject deep in a long document
+  instead of paging everything before it); it needs a store with `read_served`
   (cogno-engram #76) and is checked when the access is built;
 - **the sections in the tool description** (#12, grouped by document since #14):
   `describe_documents(docs, sections={doc_id: headings})`. `offer_consult_documents` passes none,

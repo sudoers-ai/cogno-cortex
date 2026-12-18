@@ -44,4 +44,4 @@ __all__ = [
     "parse_frontmatter",
 ]
 
-__version__ = "0.1.2"
+__version__ = "0.1.3"

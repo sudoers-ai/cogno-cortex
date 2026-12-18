@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — a subject INSIDE one document: `within_document` instead of paging it in order
+## 0.1.3 — a subject INSIDE one document: `within_document` instead of paging it in order (2026-12-18)
 
 ### Added (only with a whole-reading budget)
 
@@ -31,9 +31,9 @@ record and payload is byte for byte what it was.
 - Docs: `docs/CONSULT_DOCUMENTS.md`.
 - Tests: `tests/unit/test_consult_documents_subject_in_document.py`.
 
-## Unreleased — docs: what 0.1.2 brought, re-checked against the code (docs only)
+### Docs — what 0.1.2 brought, re-checked against the code
 
-No code or test changes.
+No code or test changes in this docs batch.
 
 - `docs/WEB_TOOLS.md`: the bounds the host's access puts on what the model fills (`max_results`
   clamped to `WebSearchAccess.max_results`; the query cut to 400 characters after the

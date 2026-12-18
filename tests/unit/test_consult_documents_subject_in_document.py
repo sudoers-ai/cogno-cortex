@@ -11,7 +11,6 @@ Every document here is invented.
 
 from __future__ import annotations
 
-import pytest
 
 from cogno_cortex import ToolContext
 from cogno_cortex.skills.consult_documents import (
@@ -22,7 +21,7 @@ from cogno_cortex.skills.consult_documents import (
     ConsultDocumentsTool,
     DocumentsAccess,
 )
-from tests.unit.documents_support import NEUTRAL, OWNER, KeyedEmbedder, access, axis, publish, store
+from tests.unit.documents_support import NEUTRAL, KeyedEmbedder, access, axis, publish, store
 
 SAT = axis(1)
 WHOLE = dict(whole_doc_chars=12000, max_whole_chars=24000)

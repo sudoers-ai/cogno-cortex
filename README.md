@@ -26,8 +26,9 @@ SKILL.md + BaseTool ─▶ SkillRegistry.rank(NER tags) ─▶ CortexDispatcher
 pip install cogno-cortex      # pulls cogno-anima + cogno-synapse + pydantic
 ```
 
-> The sibling cogno libs are not on PyPI yet — install them from git first
-> (`cogno-homeo`, `cogno-synapse`, `cogno-anima`); see `.github/workflows/ci.yml`.
+> The sibling cogno libs (`cogno-anima`, `cogno-synapse`, `cogno-homeo`) are on PyPI,
+> so `pip install` pulls them automatically; CI installs them from git to test against
+> their `main` (see `.github/workflows/ci.yml`).
 
 ## Author a skill
 

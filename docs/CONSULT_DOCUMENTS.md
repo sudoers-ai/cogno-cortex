@@ -46,6 +46,7 @@ from cogno_cortex.skills.consult_documents import (
 | `limit` | passages asked of the store per search (default 3) |
 | `candidates` | passages EACH search brings, `limit`…`MAX_LIMIT`; `0` (default) = `limit`, chosen by score as always — see *Which passages are shown, by position* |
 | `shown` | with `candidates`, how many passages the answer shows; `0` (default) = `limit`; without `candidates` → `ValueError` |
+| `query_hint` | the host's own sentence about how to write `query` (e.g. the language its documents are in), appended to that parameter's description; the library writes none and does not sanitise it, so no third-party text goes in; blank (default) = the schema byte for byte |
 | `max_excerpt_chars`, `max_answer_chars` | the budget (defaults 2400 / 7200) |
 | `tool_names` | the turn's exposed tool set, for `sanitize_untrusted` |
 | `records` | a list the host pre-placed; one `ConsultRecord` is appended per call |

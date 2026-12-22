@@ -112,6 +112,12 @@ Two optional pieces, both OFF unless you set them:
   and on `whole_doc_chars`/`section_mode` without a budget. With a budget, `offer_consult_documents`
   adds the `whole`/`document`/`after` arguments to the schema; without one, the schema is
   unchanged.
+- **Which passages are shown, and how `query` is written** (both off by default).
+  `DocumentsAccess(candidates=…, shown=…)` chooses the passages shown by their position in the
+  searches, without moving the decision that there is an answer; raise `max_answer_chars` with
+  `shown`. `query_hint` is your own sentence, appended to the description of `query`. A host that
+  builds the manifest itself passes it on: `consult_documents_manifest(…,
+  query_hint=access.query_hint)`.
 - **Sections in the description** (#12; one line per document since #14). `offer_consult_documents`
   lists titles only. To list sections, build the manifest yourself:
   `consult_documents_manifest(describe_documents(docs, tool_names=…, sections={doc.id: headings}),

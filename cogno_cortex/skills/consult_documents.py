@@ -506,6 +506,11 @@ class DocumentsAccess:
       POSITION in the searches (:func:`_by_position`).
     * ``shown`` — with ``candidates``, how many passages the answer shows; ``0`` (the default) =
       ``limit``. Without ``candidates`` it is an error: there is nothing wider to choose from.
+    * ``query_hint`` — the host's own sentence about how to write ``query`` (for example, the
+      language its documents are in), appended to that parameter's description in the schema
+      :func:`offer_consult_documents` builds. This module writes none; blank (the default) = the
+      schema byte for byte. It is prompt text the HOST vouches for: it is not sanitised, so
+      nothing a third party wrote belongs in it.
     """
 
     store: Any
@@ -528,6 +533,7 @@ class DocumentsAccess:
     suggest_sections: bool = False
     candidates: int = 0
     shown: int = 0
+    query_hint: str = ""
 
     def __post_init__(self) -> None:
         require_owner(self.owner_key)
@@ -555,6 +561,8 @@ class DocumentsAccess:
                              "limit passages of each search")
         if self.shown and not self.candidates:
             raise ValueError("shown needs candidates — without them limit is what is shown")
+        if not isinstance(self.query_hint, str):
+            raise TypeError("query_hint must be a str")
         _bounded_int("max_excerpt_chars", self.max_excerpt_chars, MIN_EXCERPT_CHARS)
         _bounded_int("max_answer_chars", self.max_answer_chars, MIN_ANSWER_CHARS)
         object.__setattr__(self, "user_text", str(self.user_text or ""))
@@ -753,7 +761,8 @@ _SECTION_PARAMETERS: dict[str, Any] = {
 
 
 def consult_documents_manifest(description: str, *, reading: bool = False,
-                               sections: bool = False) -> SkillManifest:
+                               sections: bool = False,
+                               query_hint: str = "") -> SkillManifest:
     """The manifest the host registers for ONE turn — its ``description`` is per reader
     (:func:`describe_documents`), which is why this is a function and not a constant.
 
@@ -761,11 +770,16 @@ def consult_documents_manifest(description: str, *, reading: bool = False,
     ``after``, ``within_document``) — pass it exactly when the access has a ``max_whole_chars``
     budget; without it the parameters are today's, byte for byte. ``sections=True`` adds
     ``section`` (VQD-2(b)) — pass it
-    exactly when the access has ``suggest_sections``; without it, today's, byte for byte."""
+    exactly when the access has ``suggest_sections``; without it, today's, byte for byte.
+    ``query_hint`` is appended, stripped, to the description of ``query`` — pass the access's own;
+    blank adds nothing, byte for byte."""
     text = str(description or "").strip()
     if not text:
         raise ValueError("a consult_documents manifest needs a description (describe_documents)")
     parameters = json.loads(json.dumps(_PARAMETERS))   # a fresh copy per manifest
+    hint = str(query_hint or "").strip()
+    if hint:
+        parameters["properties"]["query"]["description"] += f" {hint}"
     if reading:
         parameters["properties"].update(json.loads(json.dumps(_READING_PARAMETERS)))
     if sections:
@@ -797,7 +811,8 @@ async def offer_consult_documents(access: DocumentsAccess) -> Optional[SkillMani
         return None
     return consult_documents_manifest(describe_documents(docs, tool_names=access.tool_names),
                                       reading=access.max_whole_chars > 0,
-                                      sections=access.suggest_sections)
+                                      sections=access.suggest_sections,
+                                      query_hint=access.query_hint)
 
 
 # ── the execute half ─────────────────────────────────────────────────────────────────

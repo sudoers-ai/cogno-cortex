@@ -210,6 +210,30 @@ def test_a_wrong_number_is_refused_at_construction(options, error):
         acc(store(), **options)
 
 
+# ── the host's hint on how to write the search text ─────────────────────────────────
+
+HINT = "Write it in the language of the documents."
+
+
+@pytest.mark.parametrize("options", [{}, dict(max_whole_chars=24000, suggest_sections=True)])
+async def test_the_hint_is_appended_to_the_description_of_query_and_to_nothing_else(options):
+    st, _ = await split()
+    plain = await offer_consult_documents(acc(st, **options))
+    hinted = await offer_consult_documents(acc(st, query_hint=f"  {HINT}\n", **options))
+    before = plain.parameters["properties"]["query"]["description"]
+    assert hinted.parameters["properties"]["query"]["description"] == f"{before} {HINT}"
+    hinted.parameters["properties"]["query"]["description"] = before
+    assert hinted.parameters == plain.parameters and hinted.description == plain.description
+    # a manifest is a fresh copy: the hint of one reader never reaches the next one's schema
+    again = await offer_consult_documents(acc(st, query_hint="   ", **options))
+    assert again.parameters == plain.parameters
+
+
+def test_a_hint_that_is_not_text_is_refused_at_construction():
+    with pytest.raises(TypeError):
+        acc(store(), query_hint=None)
+
+
 # ── the twin: every option at its default is the reading of before ───────────────────
 
 #: Taken on the tree BEFORE the options existed, over the readings below (document ids replaced

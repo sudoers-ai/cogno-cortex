@@ -21,8 +21,9 @@ classifiers = [
     "Typing :: Typed",
 ]
 # Skills are Pydantic models (BaseTool); the dispatcher bridges to cogno-anima's
-# ToolDispatcher/ToolResult and skills receive a cogno-synapse LLMBackend. Neither
-# cogno lib is on PyPI yet — CI installs the chain from git (see ci.yml).
+# ToolDispatcher/ToolResult and skills receive a cogno-synapse LLMBackend. Both are on
+# PyPI and resolved automatically; CI installs them from git to test against their main
+# (see ci.yml).
 dependencies = [
     "pydantic>=2.0",
     "cogno-anima>=0.1.1,<0.2",

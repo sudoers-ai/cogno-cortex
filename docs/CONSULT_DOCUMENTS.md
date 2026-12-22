@@ -44,6 +44,8 @@ from cogno_cortex.skills.consult_documents import (
 | `lexical_evidence_floor` | **required**, in `[0, 1]` — see *The evidence gate*; `0` = off |
 | `user_text` | the contact's raw turn; searched beside `query`, never rendered |
 | `limit` | passages asked of the store per search (default 3) |
+| `candidates` | passages EACH search brings, `limit`…`MAX_LIMIT`; `0` (default) = `limit`, chosen by score as always — see *Which passages are shown, by position* |
+| `shown` | with `candidates`, how many passages the answer shows; `0` (default) = `limit`; without `candidates` → `ValueError` |
 | `max_excerpt_chars`, `max_answer_chars` | the budget (defaults 2400 / 7200) |
 | `tool_names` | the turn's exposed tool set, for `sanitize_untrusted` |
 | `records` | a list the host pre-placed; one `ConsultRecord` is appended per call |
@@ -120,6 +122,27 @@ the floor applies to that fused score. The five rules, each pinned by its own te
    applies. (A model swap committing between the two searches can produce that shape.)
 5. **A failed search still records the tokens spent** (`outcome="search_failed"`): what is billed
    is what HAPPENED.
+
+### Which passages are shown, by position (`candidates`, off by default)
+
+`limit` alone does two jobs: how many passages of each search the decision reads, and how many the
+answer shows. A passage that is fourth in BOTH searches is then never seen at `limit=3`, although
+two independent phrasings agree on it. `candidates=10, shown=5` separates the two:
+
+1. **Each search brings `candidates` passages.** One store search per text, as before.
+2. **The decision does not move.** The floor, the heading exception and the evidence gate read the
+   first `limit` of each search, so *nothing relevant* is returned in exactly the same cases, with
+   the same payload and record — even when a passage further down would have turned it.
+3. **When there is an answer, the position picks the passages**: those at or above the floor, by
+   the sum of `1 / (60 + position)` over the searches that brought them (reciprocal rank fusion),
+   ties by score; then the ones the heading exception rescued; at most `shown`.
+
+Inside one document (`within_document`) the decision reads what it always read and the position is
+the passage's place among THAT document's passages. In the record, `hit_ids` and its parallels are
+the passages chosen, so `scores` need not descend. More passages cost more characters: with the
+default `max_answer_chars`, long passages past it are still counted as omitted, so raise the budget
+together with `shown`. With whole reading on, a document of any passage shown is a candidate to be
+read whole.
 
 ## The floor
 

@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### Added (off by default)
+
+- **`DocumentsAccess.candidates` and `shown`** — `consult_documents` can choose the passages it
+  shows by their POSITION in the two searches (reciprocal rank fusion) instead of by score alone,
+  and how many it shows is now a number apart from how many the decision reads. Each search brings
+  `candidates` passages; whether there is an answer is still decided over the first `limit` of
+  each, so *nothing relevant* comes back in exactly the same cases; among the passages above the
+  floor, the `shown` best placed enter the answer (default: `limit`). A passage fourth in both
+  searches, never seen at `limit=3`, is shown with `candidates=10, shown=5`.
+
+### Unchanged
+
+With the options at their defaults every payload, record and schema is byte for byte what it was.
+
+- Docs: `docs/CONSULT_DOCUMENTS.md`.
+- Tests: `tests/unit/test_consult_documents_rank_fusion.py`.
+
 ## 0.1.3 — a subject INSIDE one document: `within_document` instead of paging it in order (2026-12-18)
 
 ### Added (only with a whole-reading budget)

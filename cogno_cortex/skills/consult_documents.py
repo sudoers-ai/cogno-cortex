@@ -28,6 +28,16 @@ them is blank, ONE search runs: a second one would pay a second embedding to lea
 Each hit records which variant gave it (:data:`VARIANT_USER` / :data:`VARIANT_MODEL`); a tie goes
 to the contact's words, the corpus's own language.
 
+**Which passages are SHOWN can go by position, apart from the decision (OFF by default).** With
+``limit`` alone one number does two jobs: how many passages the decision reads and how many the
+answer shows — so a passage just past ``limit`` in BOTH searches is never seen, although two
+independent phrasings agree on it. ``DocumentsAccess.candidates`` separates them: each search
+brings that many, the decision (*answer* or *nothing relevant*) is taken over the first
+``limit`` of each exactly as without it, and only then :func:`_by_position` picks, among the
+passages above the floor, the ``DocumentsAccess.shown`` best placed in the searches together
+(reciprocal rank fusion). It can therefore change what an answer carries, never whether there
+is one.
+
 **The floor is a parameter, and it has TWO values.** The store returns RAW scores in ``[0, 1]``
 with no floor, on one of two scales: hybrid (vector + words) when every readable passage was
 indexed by the model that embedded the question, lexical (words only) when any was not or when
@@ -295,6 +305,11 @@ DEFAULT_MAX_ANSWER_CHARS = 7200
 MIN_EXCERPT_CHARS = 200
 MIN_ANSWER_CHARS = 1000
 MAX_LIMIT = 50
+
+#: The constant of the reciprocal rank fusion (:func:`_by_position`): a passage scores
+#: ``1 / (RANK_CONSTANT + position)`` per search. 60 is the value of the published method; it
+#: keeps one first place from outweighing a passage BOTH searches brought.
+RANK_CONSTANT = 60
 #: Pages of ``read_served`` one document may take in one execute — a bound on the WORK of a
 #: whole read, whatever the budget says (each page is at most ``VERSION_TEXT_LIMIT`` chunks).
 MAX_READ_PAGES = 8
@@ -346,7 +361,9 @@ class ConsultRecord:
     :data:`VARIANT_MODEL`) — never the texts themselves, which are the contact's words and the
     model's query. ``hit_variants`` runs parallel to ``hit_ids``/``scores`` (the passages that
     PASSED — the floor and, in hybrid mode, the evidence gate — best first, at most
-    ``DocumentsAccess.limit``) and says which variant gave each one. ``below_floor`` counts the
+    ``DocumentsAccess.limit``; with ``DocumentsAccess.candidates``, the passages CHOSEN by
+    position, at most ``DocumentsAccess.shown``, so ``scores`` need not descend) and says which
+    variant gave each one. ``below_floor`` counts the
     fused passages whose score is below the floor, and ``heading_match`` how many of THOSE passed
     anyway because their section heading names the question (module docstring, *Evidence by the
     HEADING*) — so the floor cut ``below_floor - heading_match``, and ``heading_match`` is ``0``
@@ -481,6 +498,14 @@ class DocumentsAccess:
       cut that share a word with the question (``ConsultRecord.suggested_sections``), and the
       schema offers ``section`` to read one of them by title. ``False`` (the default): neither,
       and every schema, payload and record is today's, byte for byte.
+    * ``candidates`` — how many passages EACH search brings, at least ``limit``. ``0`` (the
+      default) = ``limit``, and the passages are chosen by score, byte for byte. When set, the
+      DECISION (answer or *nothing relevant*: the floor, the heading exception, the evidence
+      gate) is still taken over the first ``limit`` of each search, as without it; the wider
+      reading only chooses WHICH passages above the floor are shown, and in what order, by their
+      POSITION in the searches (:func:`_by_position`).
+    * ``shown`` — with ``candidates``, how many passages the answer shows; ``0`` (the default) =
+      ``limit``. Without ``candidates`` it is an error: there is nothing wider to choose from.
     """
 
     store: Any
@@ -501,6 +526,8 @@ class DocumentsAccess:
     max_whole_chars: int = 0
     section_mode: bool = False
     suggest_sections: bool = False
+    candidates: int = 0
+    shown: int = 0
 
     def __post_init__(self) -> None:
         require_owner(self.owner_key)
@@ -521,6 +548,13 @@ class DocumentsAccess:
         object.__setattr__(self, "lexical_evidence_floor",
                            _unit("lexical_evidence_floor", self.lexical_evidence_floor))
         _bounded_int("limit", self.limit, 1, MAX_LIMIT)
+        _bounded_int("candidates", self.candidates, 0, MAX_LIMIT)
+        _bounded_int("shown", self.shown, 0, MAX_LIMIT)
+        if self.candidates and self.candidates < self.limit:
+            raise ValueError("candidates must be at least limit: the decision reads the first "
+                             "limit passages of each search")
+        if self.shown and not self.candidates:
+            raise ValueError("shown needs candidates — without them limit is what is shown")
         _bounded_int("max_excerpt_chars", self.max_excerpt_chars, MIN_EXCERPT_CHARS)
         _bounded_int("max_answer_chars", self.max_answer_chars, MIN_ANSWER_CHARS)
         object.__setattr__(self, "user_text", str(self.user_text or ""))
@@ -802,19 +836,44 @@ class _Fused:
     variant: str
 
 
-def _fuse(results: "Sequence[tuple[str, Any]]", *, lexical: bool) -> "list[_Fused]":
+def _fuse(results: "Sequence[tuple[str, Any]]", *, lexical: bool,
+          depth: Optional[int] = None) -> "list[_Fused]":
     """One entry per passage id, holding the BETTER of its scores — on ONE scale: the lexical
     component when the search was lexical, the store's fused score otherwise. A tie keeps the
-    earlier variant (the contact's words). Best first; ties by ``(document, version, ordinal)``."""
+    earlier variant (the contact's words). Best first; ties by ``(document, version, ordinal)``.
+    ``depth`` reads only the first ``depth`` hits of each search (``None`` = all of them)."""
     best: dict[str, _Fused] = {}
     for variant, result in results:
-        for hit in result.hits:
+        for hit in result.hits[:depth]:
             score = float(hit.lexical_score if lexical else hit.score)
             kept = best.get(hit.id)
             if kept is None or score > kept.score:
                 best[hit.id] = _Fused(hit=hit, score=score, variant=variant)
     return sorted(best.values(), key=lambda f: (-f.score, str(f.hit.document_id),
                                                 int(f.hit.version), int(f.hit.ordinal)))
+
+
+def _by_position(rankings: "Sequence[Sequence[Any]]", fused: "Sequence[_Fused]", *,
+                 floor: float, rescued: "Sequence[_Fused]", candidates: int,
+                 shown: int) -> "list[_Fused]":
+    """WHICH passages an answer shows, once :func:`_decide` said there IS one — by reciprocal
+    rank fusion over the searches (``DocumentsAccess.candidates``).
+
+    ``rankings`` are the hits of each search, best first; a passage earns
+    ``1 / (RANK_CONSTANT + position)`` in each one that brought it among its first
+    ``candidates``, so one that BOTH searches brought goes ahead of one that a single search put
+    first. ``fused`` (best score first) carries the scores: only a passage at or above ``floor``
+    is chosen, and an equal position keeps the score's order. The passages the decision
+    ``rescued`` by their heading sit below the floor, so they come after every one above it, in
+    the slots those left empty. At most ``shown``. Pure."""
+    points: dict[str, float] = {}
+    for hits in rankings:
+        for position, hit in enumerate(hits[:candidates], start=1):
+            points[hit.id] = points.get(hit.id, 0.0) + 1.0 / (RANK_CONSTANT + position)
+    chosen = sorted((f for f in fused if f.score >= floor),
+                    key=lambda f: -points.get(f.hit.id, 0.0))      # stable: ties keep the score's
+    above = {f.hit.id for f in chosen}
+    return (chosen + [f for f in rescued if f.hit.id not in above])[:shown]
 
 
 def _heading_words(hit: Any) -> "frozenset[str]":
@@ -1458,7 +1517,8 @@ class ConsultDocumentsTool(BaseTool):
 
     async def _search_all(self, access: DocumentsAccess) -> SkillResult:
         """The normal search: the ``query`` (and the contact's own words) over ALL of this
-        reader's documents, at ``access.limit``, fused and decided by :func:`_decide`, then
+        reader's documents, at ``access.limit`` (or ``access.candidates``, with the decision
+        still over the first ``limit`` of each), fused and decided by :func:`_decide`, then
         rendered as passages or — with a whole budget — composed whole. The dispatch in
         :meth:`run` ends here, and so does the within-document search when the named document
         holds nothing (the subject lives in ANOTHER document, or a title was passed where the id
@@ -1502,7 +1562,7 @@ class ConsultDocumentsTool(BaseTool):
                 result = await access.store.search(
                     access.owner_key, profile=access.profile, text=text, vector=query_vector,
                     embed_model=access.embed_model if query_vector is not None else None,
-                    limit=access.limit)
+                    limit=access.candidates or access.limit)
                 results.append((variant, result))
         except Exception as exc:  # noqa: BLE001 — a broken store is not "nothing written"
             logger.warning("event=consult_documents_search_failed error=%s", type(exc).__name__)
@@ -1517,7 +1577,9 @@ class ConsultDocumentsTool(BaseTool):
         marks = tuple(sorted({m for _, r in results for m in (r.degradations or ())}))
         lexical = not vectors or KB_EMBED_SPACE_UNAVAILABLE in marks
         floor = access.lexical_floor if lexical else access.hybrid_floor
-        fused = _fuse(results, lexical=lexical)
+        # The decision reads the first `limit` of each search, however many `candidates` came.
+        fused = _fuse(results, lexical=lexical, depth=access.limit) if access.candidates \
+            else _fuse(results, lexical=lexical)
         # The floor, its ONE heading exception and the lexical-evidence gate — ONE decision
         # (:func:`_decide`, module docstring, *Evidence by the HEADING* and *A second gate*),
         # shared with the within-document subject search (:meth:`_subject_in_document`).
@@ -1525,6 +1587,10 @@ class ConsultDocumentsTool(BaseTool):
             fused, floor=floor, lexical=lexical, limit=access.limit,
             lexical_evidence_floor=access.lexical_evidence_floor,
             asked=[lexical_terms(text) for _, text in variants])
+        if passed and access.candidates:
+            passed = _by_position([r.hits for _, r in results], _fuse(results, lexical=lexical),
+                                  floor=floor, rescued=rescued, candidates=access.candidates,
+                                  shown=access.shown or access.limit)
         usage = {"embedding_tokens": tokens, "embedding_calls": calls}
         base = ConsultRecord(embed_model=access.embed_model, embedding_tokens=tokens,
                              embedding_calls=calls, usage_reported=reported,
@@ -1658,6 +1724,12 @@ class ConsultDocumentsTool(BaseTool):
             fused, floor=floor, lexical=lexical, limit=access.limit,
             lexical_evidence_floor=access.lexical_evidence_floor,
             asked=[lexical_terms(text) for _, text in variants])
+        if passed and access.candidates:
+            # The position is the one INSIDE this document: the others' passages are not counted.
+            passed = _by_position(
+                [[h for h in r.hits if str(h.document_id) == target] for _, r in results], fused,
+                floor=floor, rescued=rescued, candidates=access.candidates,
+                shown=access.shown or access.limit)
         usage = {"embedding_tokens": tokens, "embedding_calls": calls}
         base = ConsultRecord(
             embed_model=access.embed_model, embedding_tokens=tokens, embedding_calls=calls,

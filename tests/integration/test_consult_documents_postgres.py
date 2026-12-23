@@ -179,6 +179,32 @@ async def test_the_hybrid_scale_is_what_postgres_returns(pg):
     assert "Sábado · page 3" in res.payload
 
 
+async def test_candidates_widen_the_reading_and_the_first_limit_is_the_same(pg):
+    """The decision reads the first ``limit`` of a WIDER search: that is only the decision of
+    always if the store's ``LIMIT`` cuts one order and never changes a score."""
+    def near(user: float, model: float) -> list[float]:
+        return [user, model, (1.0 - user * user - model * model) ** 0.5] + [0.0] * (DIM - 3)
+
+    owner = f"acme{uuid4().hex[:6]}/front-desk"
+    chunks = [(f"Peça {i}.", (f"Peça {i}",), None, near(0.98 - i / 50, 0.0)) for i in range(3)] + \
+             [(f"Item {i}.", (f"Item {i}",), None, near(0.0, 0.97 - i / 50)) for i in range(3)] + \
+             [("As duas buscas trazem este.", ("Comum",), None, near(0.7, 0.7))] + \
+             [(f"Sobra {i}.", (f"Sobra {i}",), None, near(0.6 - i / 50, 0.0)) for i in range(6)] + \
+             [(f"Resto {i}.", (f"Resto {i}",), None, near(0.0, 0.6 - i / 50)) for i in range(6)]
+    await _publish(pg, owner, title="Catálogo", profiles=("EMPLOYEE",), chunks=chunks)
+    vectors = {"quando abre": _axis(0), "opening hours": _axis(1)}
+    for text, vector in vectors.items():
+        found = [await pg.search(owner, profile="EMPLOYEE", text=text, vector=vector,
+                                 embed_model=MODEL_A, limit=n) for n in (3, 10)]
+        assert found[0].hits == found[1].hits[:3] and len(found[1].hits) == 10
+
+    async def read(**kw):
+        acc = _access(pg, owner, embedder=_Embedder(vectors), user_text="quando abre", **kw)
+        return (await _run(acc, "opening hours")).payload
+    assert "As duas buscas trazem este." not in await read()
+    assert "As duas buscas trazem este." in await read(candidates=10, shown=5)
+
+
 # ── the lexical-EVIDENCE gate on the production scale (``ts_rank_cd`` + ``portuguese`` +
 # ``unaccent``): the index's own fold decides what counts as a shared word ─────────────────
 

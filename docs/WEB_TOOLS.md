@@ -41,6 +41,21 @@ allowance refuses the call before anything is sent; the executor is told the dai
 reached. Any other exception is a FAILED search, said as such. Neither is cached. A hit whose URL
 is not `http`/`https` is dropped.
 
+`cogno_cortex.skills.web_search_provider` (extra `web`) is a ready provider, for a host that wants no
+client of its own:
+
+- `BraveSearchProvider(api_key)` — the Brave Search API, one attempt, 8 s for the whole request, the
+  key in a header and in no log line (`httpx` itself logs the URL, query included, at INFO: put its
+  logger at WARNING); `build_provider("brave", api_key)` is `None` without a key.
+- `DailySearchQuota(max_per_day)` — calls per tenant and per UTC day, in memory.
+  `PersistedSearchQuota(store, max_per_day)` keeps the same count in a store the host injects. A store
+  that fails never refuses the search: the call is counted in memory, under the same ceiling, and told
+  to `on_store_unavailable(tenant_id, exc)` (default: one WARNING).
+- `QuotaSearchProvider(provider, quota, tenant_id)` — what the access takes: one unit of the allowance,
+  then the provider, or `SearchQuotaExceeded`.
+- `probe_brave_key(api_key)` — one minimal search. Only a statement about the key makes it invalid
+  (401, 403, or Brave's own code on a 422); no network, a 429 or a 5xx is inconclusive and trusted.
+
 ## Personal data never goes out
 
 Before a query is sent, and before a URL is requested (on every redirect hop too), the text is
@@ -123,6 +138,6 @@ nothing.
 
 ## What stays with the host
 
-The provider and its key, the daily allowance (raise `SearchQuotaExceeded`), the price per call
+The provider's key, the daily ceiling and the store that keeps its count, the price per call
 and the ledger row, who may hold the tools (plan, persona, role), the cache's lifetime in the
 process, and any per-tenant list of allowed or blocked domains (not implemented here).

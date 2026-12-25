@@ -43,11 +43,22 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   passage.
 - `cogno_cortex.skills.web_search` — WARNING `web_search_pii_blocked`, `web_search_quota_exceeded`,
   `web_search_failed`; DEBUG `web_search_done`.
+- `cogno_cortex.skills.web_search_provider` — WARNING `event=web_search_provider_failed provider=…
+  status=<HTTP status|-> error=<ExceptionType>`, `event=web_search_quota_exceeded tenant=… max=<n>`
+  (the allowance's own line, beside the skill's), `event=web_quota_store_unavailable tenant=…
+  error=<ExceptionType>` (unless the host passes its own notice), `event=web_search_provider_unknown
+  known=…`, `event=byok_probe_error provider=… error=<ExceptionType>` and
+  `event=byok_probe_inconclusive provider=… status=<HTTP status>`. Never a query or a key; `tenant` is
+  the opaque id the host counts the calls against. **`httpx` logs too, and not under
+  `cogno_cortex`**: one INFO line per request with the whole URL, which for a search carries the
+  query. With the root logger at INFO, set `logging.getLogger("httpx").setLevel(logging.WARNING)`.
+  The key is in a header and is not in that line.
 - `cogno_cortex.skills.web_fetch` — WARNING `web_fetch_pii_blocked`, `web_fetch_refused`,
   `web_fetch_failed`; DEBUG `web_fetch_done`. The host NAME of the page (never its URL) is the one
   value of third-party origin a line carries: it is what an operator needs to see which site
   refused or failed.
-- `cogno_cortex`, `cogno_cortex.skills`, `cogno_cortex.skills._web` and
+- `cogno_cortex`, `cogno_cortex.skills`, `cogno_cortex.skills._web`,
+  `cogno_cortex.skills.search_history`, `cogno_cortex.skills.knowledge_search` and
   `cogno_cortex.{types,base,registry,dispatcher}` — nothing.
 
 `query_sha` is 16 hex characters of SHA-256 over the normalised query: de-identification, not

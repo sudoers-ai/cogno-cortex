@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### Added
+
+- **`search_history`** (`cogno_cortex.skills.search_history`, no extra): the executor searches what
+  THIS contact said before, through a `HistorySearcher` the host injects. One dated line per hit, at
+  most 8, or an explicit "nothing found"; a failed lookup never reads as "nothing on record".
+- **`knowledge_search`** (`cogno_cortex.skills.knowledge_search`, no extra): the executor looks up the
+  relations the business has recorded, through a `KnowledgeLookup` the host injects and AS the reader
+  the host names (`META_AUDIENCE`); with no reader it refuses to read. An optional second path
+  (`KnowledgeShadowPort`) runs in parallel to be measured, within a ceiling, and changes the answer
+  only when it brings one.
+- The model fills neither the scope nor the reader. The schemas and the answers a model reads are
+  pinned by digest in `tests/unit/test_search_history.py` and `tests/unit/test_knowledge_search.py`.
+  Wiring: `docs/HOST_INTEGRATION.md` § 9.
+- **`cogno_cortex.skills.web_search_provider`** (extra `web`): a ready `SearchProvider` for
+  `web_search`. `BraveSearchProvider` (one attempt, the key in a header only), a daily allowance per
+  tenant in memory (`DailySearchQuota`) or over a store the host injects (`PersistedSearchQuota`),
+  `QuotaSearchProvider` in front of the provider, and `probe_brave_key` to check a key when it is
+  saved. A store that fails never refuses a search: the call is counted in memory and told to
+  `on_store_unavailable`. `web_search` itself is unchanged and still takes any provider.
+
 ### Added (off by default)
 
 - **`DocumentsAccess.candidates` and `shown`** — `consult_documents` can choose the passages it

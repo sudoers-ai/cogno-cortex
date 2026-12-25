@@ -168,11 +168,59 @@ source = build_dispatcher([WEB_SEARCH_MANIFEST, WEB_FETCH_MANIFEST],
 
 `my_provider` is yours: anything with `async search(query, n) -> list[SearchHit]`. Enforce your
 allowance in it (or in a wrapper) and raise `SearchQuotaExceeded` to refuse; bill from the records'
-`provider_calls`. The skills refuse personal data in a query or a URL BEFORE your provider or any
+`provider_calls`. A ready one, over Brave Search (extra `web`):
+
+```python
+from cogno_cortex.skills.web_search_provider import (PersistedSearchQuota, QuotaSearchProvider,
+                                                     build_provider)
+
+quota = PersistedSearchQuota(my_quota_store, 200,                       # once per process
+                             on_store_unavailable=my_notice)
+engine = build_provider("brave", brave_key)                             # None without a key
+my_provider = QuotaSearchProvider(engine, quota, tenant_id) if engine else None
+```
+
+`my_quota_store` has one method, `async take(tenant_id, utc_day, max_per_day) -> bool`, and it must be
+atomic. While it does not answer the calls are counted in memory, under the same ceiling, and
+`my_notice(tenant_id, exc)` hears of each one. `DailySearchQuota(200)` is the same allowance with no
+store.
+
+The skills refuse personal data in a query or a URL BEFORE your provider or any
 site is reached, and the fetch refuses private addresses, odd ports, large or non-text responses
 and long redirect chains. The full contract is in [`WEB_TOOLS.md`](WEB_TOOLS.md).
 
-## 9. What stays yours
+## 9. `search_history` and `knowledge_search`
+
+```python
+from cogno_cortex import build_dispatcher
+from cogno_cortex.skills import knowledge_search, search_history
+
+history = build_dispatcher(
+    [search_history.HISTORY_MANIFEST],
+    metadata={search_history.META_SEARCHER: my_searcher,          # .search(scope, query, limit=…)
+              search_history.META_SCOPE: contact_scope})          # THIS contact's memories
+knowledge = build_dispatcher(
+    [knowledge_search.KNOWLEDGE_MANIFEST],
+    metadata={knowledge_search.META_LOOKUP: my_lookup,            # .around(scope, query, audience=…)
+              knowledge_search.META_SCOPE: business_scope,        # the graph everybody shares
+              knowledge_search.META_AUDIENCE: reader})            # AS WHOM it is read
+```
+
+Both are read-only and neither knows a store: `my_searcher` returns `HistoryHit`s and `my_lookup` a
+text already formatted for a prompt. The scope and the reader are never tool arguments, so the model
+cannot pick whose data is read.
+
+**Name the reader.** A graph shared by the whole business is built out of many contacts' private
+conversations. With no `META_AUDIENCE` the tool refuses to read; `""` is a valid reader, the
+narrowest one. What an audience means is the store's.
+
+**A second path beside the lookup** (`META_SHADOW`, a `KnowledgeShadowPort`) is optional. It starts
+in parallel, the turn waits for it at most until its `ceiling_s` counted from the start, and
+`settle` tells it what the lookup returned, so a new way of searching is measured on real questions
+while the old one answers. When its decision carries an `_answer`
+(`{"text": …, "whole": bool}`) that text is the answer, and the lookup is the fallback.
+
+## 10. What stays yours
 
 Concrete skills (the product), shell/http/remote providers, persona selection
 (`cogno-persona`), RBAC, metering, MCP transport. cortex is the framework; you bring

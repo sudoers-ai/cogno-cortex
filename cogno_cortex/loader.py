@@ -24,9 +24,11 @@ A folder that cannot be read at all (an encoding that is not UTF-8, a frontmatte
 never closes, that is not where the file starts, or that holds no field, a refused file) is not a
 skill with every default: ``discover`` reports it (``event=skill_load_failed``) and loads the others.
 
-A file with no frontmatter, an empty one, or one with no field this loader reads says nothing about
-what its tool does. Harmless is what an author states, in a frontmatter that was read; so that skill
-writes and must be confirmed first (``event=skill_undeclared``).
+A file that gives neither ``mutating`` nor ``destructive`` says nothing this loader knows about what
+its tool does: no frontmatter, an empty one, a name and a description, or a word of another format
+(``policy: destructive``, ``read_only: false``). Harmless is what an author states, with one of the
+two; so that skill writes and must be confirmed first (``event=skill_undeclared``). Between the two, a
+flag left out is ``False``.
 
 A name speaks for ONE skill. Two skills of one name, in one folder or in one list, are both refused
 (``event=skill_name_repeated``): the model, the policy question and a provider that runs a skill by its
@@ -244,7 +246,7 @@ def load_skill_dir(skill_dir: Path) -> Optional[SkillManifest]:
 
     Raises what reading the file raises, and ``ValueError`` when it is not text or its frontmatter
     is there and cannot be read (:func:`_read_header`). :func:`discover` turns either into one
-    skipped folder. A file that declares nothing loads as a skill to be confirmed first."""
+    skipped folder. A file that gives neither flag loads as a skill to be confirmed first."""
     md = skill_dir / "SKILL.md"
     if not md.exists():
         return None
@@ -253,16 +255,16 @@ def load_skill_dir(skill_dir: Path) -> Optional[SkillManifest]:
         raise ValueError("SKILL.md is not UTF-8 text")
     header = _read_header(text)
     meta, body = parse_frontmatter(text)
-    destructive: Optional[bool] = True
-    mutating: Optional[bool] = True
-    if header is None:
-        logger.warning("event=skill_undeclared skill=%s used=destructive",
-                       log_label(skill_dir.name))
-    else:
+    destructive = mutating = None
+    if header is not None:
         destructive = _declared_flag(header, body, "destructive", skill_dir)
         mutating = _declared_flag(header, body, "mutating", skill_dir)
-        if destructive and mutating is False:
-            _invalid_field(skill_dir, "mutating", "true")     # the manifest's rule, said out loud
+    if destructive is None and mutating is None:
+        logger.warning("event=skill_undeclared skill=%s used=destructive",
+                       log_label(skill_dir.name))
+        destructive = mutating = True
+    elif destructive and mutating is False:
+        _invalid_field(skill_dir, "mutating", "true")     # the manifest's rule, said out loud
     tool_class = _find_tool_class(skill_dir)
     raw_tags = meta.get("tags", [])
     if isinstance(raw_tags, list):

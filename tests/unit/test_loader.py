@@ -160,9 +160,33 @@ def test_only_false_declares_a_read_only_skill(tmp_path, line):
     assert load_skill_dir(_write_skill(tmp_path, "s", line)).mutating is False
 
 
-def test_a_skill_that_declares_nothing_keeps_the_manifests_default(tmp_path):
-    man = load_skill_dir(_write_skill(tmp_path, "s"))
-    assert man.mutating is False and man.priority == 5
+@pytest.mark.parametrize("line, flags", [("mutating: false", (False, False)),
+                                         ("mutating: true", (True, False)),
+                                         ("destructive: false", (False, False))])
+def test_one_flag_is_a_declaration_and_the_other_keeps_the_manifests_default(tmp_path, caplog, line,
+                                                                             flags):
+    with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
+        man = load_skill_dir(_write_skill(tmp_path, "s", line))
+    assert (man.mutating, man.destructive) == flags and man.priority == 5 and caplog.records == []
+
+
+@pytest.mark.parametrize("lines", [
+    (), ("description: Deletes every booking.",), ("policy: destructive",), ("safety: destructive",),
+    ("read_only: false",), ("readOnlyHint: false",), ("read_only: true",), ("side_effects: true",),
+    ("requires_confirmation: true",), ("permissions: [write, delete]",), ("annotations:", "  kind: write"),
+    ("# destructive: true",), ("tags:", "  - destructive"),
+], ids=lambda lines: " ".join(lines) or "only a name")
+def test_a_header_with_neither_flag_is_confirmed_first(tmp_path, caplog, lines):
+    """A name and a description were taken for "harmless", and so was a policy in another format's
+    words. The loader does not know those words, so it cannot say what the tool does."""
+    skill = _write_skill(tmp_path, "s", *lines)
+    with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
+        man = load_skill_dir(skill)
+    assert (man.name, man.mutating, man.destructive) == ("s", True, True)
+    assert [(r.levelno, r.getMessage()) for r in caplog.records] == [
+        (logging.WARNING, "event=skill_undeclared skill=s used=destructive")]
+    tools = build_dispatcher([man])
+    assert tools.requires_confirmation("s") is True and tools.is_mutating("s") is True
 
 
 @pytest.mark.parametrize("value", ["high", "", "5.5", "7  # first", "1_000", "٧", "9" * 5000, "nan",
@@ -181,7 +205,7 @@ def test_an_unreadable_priority_costs_that_skill_its_priority_and_nothing_else(t
 
 def test_the_log_names_the_field_and_the_folder_and_never_the_value(tmp_path, caplog):
     _write_skill(tmp_path, "agenda", "priority: call Rui Tavares", "mutating: ask Rui Tavares")
-    odd = _write_skill(tmp_path, "s\nanother line", "priority: high")
+    odd = _write_skill(tmp_path, "s\nanother line", "priority: high", "mutating: false")
     _write_skill(tmp_path, "fine", "priority: 3", "mutating: false")
     with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
         discover(tmp_path)
@@ -244,7 +268,8 @@ _LINES = {
 
 def test_no_file_that_writes_or_deletes_is_read_as_harmless(tmp_path):
     """The whole table: every spelling of one flag against every spelling of the other, through the
-    manifest and the two questions the executor asks. "Harmless" needs both lines to say so."""
+    manifest and the two questions the executor asks. "Harmless" needs both lines to say so, or one to
+    say so and the other to be left out."""
     skill = _write_skill(tmp_path, "s")
     seen = set()
     for (m, reads), (d, spares), case in product(_LINES.items(), _LINES.items(),
@@ -254,6 +279,8 @@ def test_no_file_that_writes_or_deletes_is_read_as_harmless(tmp_path):
         (skill / "SKILL.md").write_text("\n".join(["---", "name: s", *lines, "---", "body"]),
                                         encoding="utf-8")
         man = load_skill_dir(skill)
+        if {m, d} <= {None, "# {}: true"}:                       # neither is given
+            reads = spares = False
         assert man.destructive is not spares, lines
         assert man.mutating is not (reads and spares), lines
         tools = build_dispatcher([man])
@@ -263,11 +290,15 @@ def test_no_file_that_writes_or_deletes_is_read_as_harmless(tmp_path):
     assert seen == {(False, False), (True, False), (True, True)}
 
 
-def test_a_tag_or_a_sentence_that_mentions_a_flag_declares_nothing(tmp_path):
-    man = load_skill_dir(_write_skill(tmp_path, "s", "tags:", "  - destructive", "  - mutating",
-                                      "description: >", "  Never destructive, not mutating either"))
-    assert man.tags == ["destructive", "mutating"]
+def test_a_tag_or_a_sentence_that_mentions_a_flag_declares_nothing(tmp_path, caplog):
+    lines = ("tags:", "  - destructive", "  - mutating", "description: >",
+             "  Never destructive, not mutating either")
+    man = load_skill_dir(_write_skill(tmp_path, "s", *lines, "mutating: false"))
+    assert man.tags == ["destructive", "mutating"] and caplog.records == []
     assert man.destructive is False and man.mutating is False
+    man = load_skill_dir(_write_skill(tmp_path, "t", *lines))
+    assert man.destructive is True and [r.getMessage() for r in caplog.records] == [
+        "event=skill_undeclared skill=t used=destructive"]
 
 
 def _slips(name: str) -> set[str]:
@@ -315,7 +346,7 @@ def test_a_line_that_seems_to_give_a_flag_is_not_a_flag_left_out(tmp_path, caplo
     "description: Not {} at all", "mutation: true", "construct: true", "instructive: true",
 ])
 def test_another_key_or_a_mention_is_not_the_flag(tmp_path, caplog, line):
-    lines = [line.format(name) for name in ("mutating", "destructive")]
+    lines = [text.format(name) for name in ("mutating", "destructive") for text in (line, "{}: false")]
     with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
         man = load_skill_dir(_write_skill(tmp_path, "s", *lines))
     assert (man.mutating, man.destructive) == (False, False) and caplog.records == []
@@ -341,13 +372,22 @@ def test_a_flag_given_under_the_frontmatter_is_not_a_flag_left_out(tmp_path, cap
 
 @pytest.mark.parametrize("body, lines", [
     ("destructive: true", ("mutating: false", "destructive: false")),
-    ("mutating: false\ndestructive: false", ()),
-    ("This is not destructive.\n- destructive\nDestructive\n# Destructive: a title", ()),
+    ("mutating: false\ndestructive: false", ("mutating: false",)),
+    ("This is not destructive.\n- destructive\nDestructive\n# Destructive: a title",
+     ("mutating: false",)),
 ], ids=["the frontmatter says", "the body says no", "a mention"])
 def test_the_body_does_not_answer_for_what_the_frontmatter_says(tmp_path, caplog, body, lines):
     with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
         man = load_skill_dir(_with_body(tmp_path, body, *lines))
     assert (man.mutating, man.destructive) == (False, False) and caplog.records == []
+
+
+def test_a_body_that_says_harmless_declares_nothing(tmp_path, caplog):
+    with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
+        man = load_skill_dir(_with_body(tmp_path, "mutating: false\ndestructive: false"))
+    assert (man.mutating, man.destructive) == (True, True)
+    assert [r.getMessage() for r in caplog.records] == [
+        "event=skill_undeclared skill=s used=destructive"]
 
 
 @pytest.mark.parametrize("line", ["x" * 200_000, "a:" * 100_000, "destructive " * 20_000, "-" * 200_000,
@@ -433,7 +473,7 @@ def test_a_header_that_cannot_be_read_refuses_the_file(tmp_path, caplog, text, n
     with pytest.raises(ValueError, match=r"SKILL\.md") as refused:
         load_skill_dir(skill)
     assert "Rui" not in str(refused.value) and "eraser" not in str(refused.value)
-    _write_skill(tmp_path, "z_last")
+    _write_skill(tmp_path, "z_last", "mutating: false")
     with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
         assert [m.name for m in discover(tmp_path)] == ["z_last"]
     assert [(r.levelno, r.getMessage(), r.exc_info) for r in caplog.records] == [
@@ -465,7 +505,7 @@ def test_a_header_in_its_place_is_read_to_its_end(tmp_path, caplog, text, newlin
     (b"---\nname: writer\nmutating: true\nbody", "ValueError"),
 ], ids=["latin-1", "utf-16", "utf-16 with no mark", "never closed"])
 def test_one_unreadable_folder_is_reported_and_the_others_load(tmp_path, caplog, raw, error):
-    _write_skill(tmp_path, "a_first")
+    _write_skill(tmp_path, "a_first", "mutating: false")
     (_write_skill(tmp_path, "b_broken") / "SKILL.md").write_bytes(raw)
     (tmp_path / "c_folder" / "SKILL.md").mkdir(parents=True)
     _write_skill(tmp_path, "d_last", "mutating: true")
@@ -486,9 +526,9 @@ def test_one_unreadable_folder_is_reported_and_the_others_load(tmp_path, caplog,
 ], ids=["raises", "exits", "is not Python"])
 def test_a_skill_file_that_fails_is_logged_by_its_kind_and_not_by_its_text(tmp_path, caplog, code,
                                                                           error):
-    (_write_skill(tmp_path, "broken") / "bad.py").write_text(code, encoding="utf-8")
-    (_write_skill(tmp_path, "odd") / "call Rui.py").write_text(code, encoding="utf-8")
-    _write_skill(tmp_path, "z_last")
+    for folder, file in (("broken", "bad.py"), ("odd", "call Rui.py")):
+        (_write_skill(tmp_path, folder, "mutating: false") / file).write_text(code, encoding="utf-8")
+    _write_skill(tmp_path, "z_last", "mutating: false")
     with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
         assert [m.name for m in discover(tmp_path)] == ["broken", "odd", "z_last"]
     assert [r.getMessage() for r in caplog.records] == [
@@ -499,8 +539,9 @@ def test_a_skill_file_that_fails_is_logged_by_its_kind_and_not_by_its_text(tmp_p
 
 def test_a_list_where_a_name_goes_costs_that_field_and_the_skills_still_register(tmp_path, caplog):
     """A list cannot be a registry key: it used to load, and then to stop ``register_all``."""
-    _write_skill(tmp_path, "listed", "name:", "  - one", "  - two", "description:", "version:")
-    _write_skill(tmp_path, "other")
+    _write_skill(tmp_path, "listed", "name:", "  - one", "  - two", "description:", "version:",
+                 "mutating: false")
+    _write_skill(tmp_path, "other", "mutating: false")
     with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
         found = discover(tmp_path)
     assert [r.getMessage() for r in caplog.records] == [
@@ -551,8 +592,8 @@ def test_two_folders_of_one_name_are_both_refused(tmp_path, caplog, first, secon
 
 def test_a_folder_that_gives_no_name_answers_by_its_folder(tmp_path, caplog):
     (_write_skill(tmp_path, "greet") / "SKILL.md").write_text("---\nmutating: true\n---\nbody")
-    _named(tmp_path, "x", "greet")
-    _named(tmp_path, "y", "Greet")
+    _named(tmp_path, "x", "greet", *_HARMLESS)
+    _named(tmp_path, "y", "Greet", *_HARMLESS)
     with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
         assert discover(tmp_path) == []
     assert [r.getMessage() for r in caplog.records] == [_repeated_line("greet", 3)]
@@ -562,7 +603,7 @@ def test_two_roots_in_one_list_repeat_a_name_too(tmp_path, caplog):
     for root, lines in (("one", _DELETES), ("two", _HARMLESS)):
         (tmp_path / root).mkdir()
         _named(tmp_path / root, "erase", "erase_slot", *lines)
-    _named(tmp_path / "one", "other", "other")
+    _named(tmp_path / "one", "other", "other", *_HARMLESS)
     found = discover(tmp_path / "one") + discover(tmp_path / "two")
     with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
         tools = build_dispatcher(found)

@@ -71,8 +71,8 @@ Build the dispatcher per turn (cheap) so `names`/`metadata` reflect the current 
   and only `False` itself is `False` (`None`, `0` or a word is not). A destructive skill always
   has `mutating=True`: it is masked in read-only turns, and its confirmed call is on the turn's
   commit record, so a turn that fails afterwards is not one that "wrote nothing".
-- `discover()` reads both the same way: `false` (any case), or no line at all, is the harmless
-  answer; `no`, `off`, an empty value, a value with a comment after it, or a key written in a
+- `discover()` reads both the same way: `false` (any case) is the harmless answer, and so is leaving
+  ONE of the two out; `no`, `off`, an empty value, a value with a comment after it, or a key written in a
   way the parser does not read (indented, quoted, with `=`) is not. An unreadable `priority`
   becomes the default. Each is one `event=skill_field_invalid` in the log, and the other skills
   load as usual.
@@ -81,17 +81,19 @@ Build the dispatcher per turn (cheap) so `names`/`metadata` reflect the current 
   `:` (`destructive true`), a key that ends with it (`is_destructive: true`), or a line of the BODY
   (`destructive: true` under a frontmatter closed too early). The flag is `True`, whatever the value,
   with the same event. A comment (`# …`), a tag and a word in a sentence give nothing. Any OTHER key
-  that is not a field is ignored in silence (`read_only: false`, `policy: destructive`).
+  that is not a field is not read (`read_only: false`, `policy: destructive`; see "harmless is stated").
 - a folder whose `SKILL.md` cannot be read is skipped with one `event=skill_load_failed`, and the
   others load; `load_skill_dir` raises. That is a file that is not UTF-8, and a frontmatter that is
   there and cannot be read: a title or any text before it, its first `---` missing, one that never
   closes (only a line of `---` and nothing else closes it), one that is a list, a sentence or `{...}`
   instead of one field per line. A byte-order mark, blank lines before it, spaces after a `---` and
   CRLF line ends are fine.
-- **harmless is stated, never assumed.** A `SKILL.md` that gives no field at all (no frontmatter, an
-  empty one, one with none of the fields `discover()` reads) loads as a skill that writes and must be
-  confirmed first, with one `event=skill_undeclared`. One line, `name: …`, is a frontmatter that was
-  read, and the two flags it leaves out are `False`.
+- **harmless is stated, never assumed.** A `SKILL.md` that gives neither `mutating` nor `destructive`
+  (no frontmatter, an empty one, a name and a description, or another format's words, such as
+  `policy: destructive` or `read_only: true`) is LOADED, not refused, as the strictest skill: it writes
+  and must be confirmed first, with one `event=skill_undeclared`. One of the two is enough to declare
+  (`mutating: false` is a read-only skill), and what the two flags say stands beside any other word:
+  `destructive: false` with `policy: destructive` needs no confirmation.
 - **a name speaks for one skill.** Folders that share a `name` are ALL refused by `discover()`, and so
   are manifests that share one in the list `register_all` or `build_dispatcher` gets (two roots joined,
   two manifests built in code). Capitals, spaces around it and characters that do not show make no

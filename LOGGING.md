@@ -16,8 +16,8 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   error=<ExceptionType>` when a skill `.py` fails to import (the loader skips it and continues);
   `event=skill_load_failed skill=<folder|-> error=<ExceptionType>` when a skill's folder could not
   be read (it is skipped, the others load). Never the exception's text, which may quote the file;
-  `event=skill_undeclared skill=<folder|-> used=destructive` when a `SKILL.md` gives no field at all
-  (the skill loads as one that writes and must be confirmed first);
+  `event=skill_undeclared skill=<folder|-> used=destructive` when a `SKILL.md` gives neither
+  `mutating` nor `destructive` (the skill loads as one that writes and must be confirmed first);
   `event=skill_name_repeated name_sha=<16 hex> count=<n>` when `n` skills came with one name (they are
   refused; against a skill registered before, the later one is);
   `event=skill_field_invalid skill=<folder|-> field=<field> used=<true|5|default>` when a

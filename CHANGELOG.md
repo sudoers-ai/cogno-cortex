@@ -47,10 +47,11 @@
   `{...}`: every field used to be lost in silence, and a tool declared `destructive` loaded as harmless.
   The folder is skipped now with one `event=skill_load_failed`, and `load_skill_dir` raises
   `ValueError`. Only a line of `---` and nothing else closes a header; `---- notes ----` used to.
-- **A `SKILL.md` that gives no field at all is a skill to be confirmed first.** No header, an empty one,
-  or none of the fields the loader reads: it loaded as harmless, and loads now with `mutating` and
-  `destructive` `True` and one `event=skill_undeclared`. A header that was read and leaves the flags out
-  keeps the defaults, both `False`.
+- **A `SKILL.md` that gives neither `mutating` nor `destructive` is a skill to be confirmed first.** No
+  header, an empty one, a name and a description, or another format's words (`policy: destructive`,
+  `read_only: false`): it loaded as harmless, and loads now with both `True` and one
+  `event=skill_undeclared`. **A skill that only reads has to say `mutating: false`.** With one of the two
+  given, the other keeps its default, `False`.
 - **Two skills of one name are both refused**, with one `event=skill_name_repeated` (the name's digest
   and the count). The last one used to win in silence, its harmless declaration included. It holds for
   the folders `discover()` reads and for the list `register_all` or `build_dispatcher` gets; capitals,
@@ -93,8 +94,8 @@
   confirmed call reports its write as before.
 - **`discover()` reads an unclear `mutating` as a skill that writes.** Only the word `false` (any case)
   declares a read-only skill. `on`, an empty value, a word in another language or a value with a comment
-  after it used to be read as `false`; so did `no` and `0`. A skill with no `mutating` line keeps the
-  manifest's default, `False`.
+  after it used to be read as `false`; so did `no` and `0`. A skill that gives `destructive` and
+  no `mutating` line keeps the manifest's default, `False`.
 - **An unreadable `priority` no longer stops the discovery.** It raised out of `discover()` and no skill
   of the folder was loaded. That skill gets the default, and the others load.
 - A field that could not be read is logged as `event=skill_field_invalid`, with the field's name and

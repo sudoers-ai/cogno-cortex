@@ -37,7 +37,6 @@ Requires the ``web`` extra (``pip install "cogno-cortex[web]"``) for ``httpx``.
 
 from __future__ import annotations
 
-import asyncio
 import inspect
 import logging
 import re
@@ -48,6 +47,7 @@ from typing import Any, Callable, Optional, Union
 from cogno_cortex.skills.web_search import SearchHit, SearchQuotaExceeded
 
 try:
+    import anyio            # httpx's own dependency: whoever has the client has it
     import httpx
 except ImportError as exc:  # pragma: no cover — exercised only in an install without the extra
     raise ImportError("cogno_cortex.skills.web_search_provider needs httpx: "
@@ -83,16 +83,17 @@ def _plain(text: Any) -> str:
 async def _get(endpoint: str, *, params: "dict[str, str]", headers: "dict[str, str]",
                timeout_s: float, transport: Any) -> httpx.Response:
     """One GET, all of it within ``timeout_s``. ``httpx``'s own timeout is per phase, so an answer
-    that trickles in never reaches it: the wait around the whole call is what bounds a turn. Past
-    it, ``httpx.TimeoutException``, the family a caller of ``httpx`` already handles."""
-    async def once() -> httpx.Response:
-        async with httpx.AsyncClient(timeout=timeout_s, trust_env=False,
-                                     transport=transport) as client:
-            return await client.get(endpoint, params=params, headers=headers)
+    that trickles in never reaches it: the deadline around the whole call is what bounds a turn. Past
+    it, ``httpx.TimeoutException``, the family a caller of ``httpx`` already handles.
 
+    ``anyio.fail_after`` and not ``asyncio.wait_for``: before Python 3.12 the latter drops a
+    cancellation that arrives together with the answer."""
     try:
-        return await asyncio.wait_for(once(), timeout=timeout_s)
-    except asyncio.TimeoutError:
+        with anyio.fail_after(timeout_s):
+            async with httpx.AsyncClient(timeout=timeout_s, trust_env=False,
+                                         transport=transport) as client:
+                return await client.get(endpoint, params=params, headers=headers)
+    except TimeoutError:
         raise httpx.TimeoutException("no whole answer in time") from None
 
 

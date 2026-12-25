@@ -190,6 +190,29 @@ async def test_the_timeout_is_of_the_WHOLE_request_and_not_of_each_phase(caplog)
         "event=byok_probe_error provider=brave error=TimeoutException"]
 
 
+@pytest.mark.parametrize("ask", [
+    lambda transport: BraveSearchProvider(KEY, transport=transport).search("lumen", 1),
+    lambda transport: probe_brave_key(KEY, transport=transport)], ids=["search", "probe"])
+async def test_a_cancellation_that_arrives_WITH_the_answer_is_not_swallowed(ask):
+    """The answer and the cancellation land in the same pass of the loop. The answer must not win: a
+    caller that was told to stop would go on, and nobody cancels it twice. Mutation:
+    ``asyncio.wait_for`` around the call, which before Python 3.12 returns the finished answer and
+    drops the cancellation."""
+    asked, answer = asyncio.Event(), asyncio.get_running_loop().create_future()
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        asked.set()
+        return await answer
+
+    turn = asyncio.create_task(ask(httpx.MockTransport(handler)))
+    await asyncio.wait_for(asked.wait(), 5)
+    answer.set_result(httpx.Response(200, json={"web": {"results": RESULTS}}))
+    turn.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await turn
+    assert turn.cancelled()
+
+
 async def test_the_key_goes_to_the_endpoint_and_never_through_a_proxy_of_the_environment(monkeypatch):
     """Mutation: without ``trust_env=False`` the client sends the request, and the key in it, to
     whatever proxy the process's environment names."""

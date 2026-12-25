@@ -123,6 +123,18 @@ async def test_text_in_the_question_field_does_not_let_the_write_run_twice():
     assert len(ran) == 1
 
 
+@pytest.mark.parametrize("asked, runs", [(True, 2), ("true", 1)], ids=["True", "text"])
+async def test_a_question_asked_with_text_uses_up_the_one_run_of_the_yes(asked, runs):
+    """The documented price of the rule above: the question counts as the write, so the yes to it is
+    withheld as a repeat. With ``True`` the yes runs."""
+    store, ran, outputs = InMemoryIdempotencyStore(), [], []
+    for confirmed, flag in ((True, asked), (True, False)):
+        skills = IdempotentDispatcher(_skills(confirmed=confirmed, ran=ran, flag=flag), store,
+                                      scope="tenant:contact", rules={_TOOL: 600})
+        outputs.append((await skills.execute(_TOOL, {})).output)
+    assert len(ran) == runs and (outputs[1] == "Cancelled.") is (runs == 2)
+
+
 @pytest.mark.parametrize("flag", _NOT_A_PROMISE, ids=repr)
 async def test_a_call_that_failed_with_text_there_is_a_failure_and_no_question(flag, caplog):
     """``"true"`` is truthy on this branch too. Taken for a question, a booking that was refused would

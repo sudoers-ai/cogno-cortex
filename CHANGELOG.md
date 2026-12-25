@@ -40,6 +40,29 @@
   so a host can record why nothing came back. Numbers only. The answers, the passages and their order
   do not change. `docs/CONSULT_DOCUMENTS.md`.
 
+### Changed (stricter: read this before upgrading)
+
+- **`discover()` refuses a `SKILL.md` whose header is there and cannot be read.** A title or any text
+  before the first `---`, that line missing, a header that never closes or that is a list, a sentence or
+  `{...}`: every field used to be lost in silence, and a tool declared `destructive` loaded as harmless.
+  The folder is skipped now with one `event=skill_load_failed`, and `load_skill_dir` raises
+  `ValueError`. Only a line of `---` and nothing else closes a header; `---- notes ----` used to.
+- **A `SKILL.md` that gives no field at all is a skill to be confirmed first.** No header, an empty one,
+  or none of the fields the loader reads: it loaded as harmless, and loads now with `mutating` and
+  `destructive` `True` and one `event=skill_undeclared`. A header that was read and leaves the flags out
+  keeps the defaults, both `False`.
+- **Two skills of one name are both refused**, with one `event=skill_name_repeated` (the name's digest
+  and the count). The last one used to win in silence, its harmless declaration included. It holds for
+  the folders `discover()` reads and for the list `register_all` or `build_dispatcher` gets; capitals,
+  spaces around the name and characters that do not show make no difference. Between two calls of
+  `register_all`, another skill takes a name that is held only when it is the stricter of the two; the
+  same folder, or a manifest built in code that is no more permissive, still replaces itself.
+- **A flag that seems to be given is not a flag left out.** `destructve: true` (one slip of the
+  keyboard), `name: x, destructive: true`, `destructive true`, `is_destructive: true`, or a
+  `destructive: true` under a header closed too early: the flag is `True`, with the
+  `event=skill_field_invalid` an unreadable value has. All of them read as harmless before.
+- How to list what an application's own skills would lose: `docs/HOST_INTEGRATION.md` § 3.
+
 ### Fixed
 
 - **A destructive skill is a skill that writes.** `SkillManifest` sets `mutating` with `destructive`,
@@ -79,6 +102,9 @@
 
 ### Tests
 
+- `- destructive: true` in a header, and a call that failed with text in `needs_confirmation`, have
+  their tests. The price of a question asked with the text `"true"` (it counts as the write, and the yes
+  to it is refused as a repeat) is written in `docs/HOST_INTEGRATION.md` § 3 and held by a test.
 - The Postgres leg opens only a database named in `tests/pg_guard.py`, by its exact name, read from the
   connection string with libpq's own parser (`tests/unit/test_pg_guard.py`, no connection). A refusal
   quotes nothing of the string. The `dev` extra asks for `cogno-engram[postgres]`, which brings that

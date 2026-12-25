@@ -54,8 +54,12 @@ Build the dispatcher per turn (cheap) so `names`/`metadata` reflect the current 
   |---|---|
   | the commit record (`side_effect`) | the call counts as a write that happened, when the skill writes |
   | the confirmation hold (`needs_confirmation`) | not a question: the payload is an ordinary result |
+  | an idempotency guard in front (`IdempotentDispatcher`) | the call is done: the same call again, the person's yes included, is answered "already done" and does not run |
   | a call that failed (`ok=False`) | still a failure: no write, no question |
 
+  So a skill that really asked, and answered with the text `"true"`, has its question taken for a write
+  and the yes to it refused as a repeat, with nothing written. A write that runs twice is the worse
+  mistake, which is why the reading goes this way; look for the event and make the skill answer `True`.
   A provider that builds a `SkillResult` from JSON converts the field itself. Code that reads a
   `SkillResult` straight from the bus compares it with `is True`: the text `"false"` is truthy.
 - a skill that **raises** propagates (a bug/infra fault is not silently swallowed).

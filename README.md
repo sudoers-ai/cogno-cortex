@@ -173,7 +173,9 @@ module exists from cogno-anima 0.1.1 on, and `pyproject.toml` says so: `cogno-an
 
 `web_search` and `web_fetch` are read-only and take everything that is policy from the host: the
 search provider and its key, the allowance (raise `SearchQuotaExceeded`), the cache and its scope,
-the record list. Wiring: [`docs/HOST_INTEGRATION.md`](docs/HOST_INTEGRATION.md) § 8; contract:
+the record list. A host that wants no engine client of its own takes the ready one
+(`cogno_cortex.skills.web_search_provider`, extra `web`): Brave Search, a daily allowance in memory or
+over a store, and a probe of the key. Wiring: [`docs/HOST_INTEGRATION.md`](docs/HOST_INTEGRATION.md) § 8; contract:
 [`docs/WEB_TOOLS.md`](docs/WEB_TOOLS.md).
 
 `search_history` and `knowledge_search` are the pull half of a memory whose push half is the recall
@@ -183,7 +185,7 @@ fills a query; whose history, which graph and which reader come from the host. W
 
 ## What stays at the host
 
-The concrete skills (shell/browser/...), the web search PROVIDER, shell/http/remote **providers**
+The concrete skills (shell/browser/...), the web search key and its ceiling, shell/http/remote **providers**
 (subprocess/network + security), persona selection, metering (`cogno-meter`), RBAC.
 cortex is the framework; the host plugs providers via the `SkillProvider` Protocol.
 

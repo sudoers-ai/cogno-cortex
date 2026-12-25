@@ -15,6 +15,8 @@ here is the moment its extra becomes a requirement).
   (extra ``documents``).
 * :mod:`cogno_cortex.skills.web_search` — search the public web through a ``SearchProvider`` the
   host injects (no extra: the provider, its key and its allowance are the host's).
+* :mod:`cogno_cortex.skills.web_search_provider` — no skill: a ready ``SearchProvider`` (Brave),
+  with the daily allowance in front of it and the probe of its key (extra ``web``).
 * :mod:`cogno_cortex.skills.web_fetch` — download ONE public page, behind the SSRF and
   personal-data guards, and return its main text (extra ``web``).
 * :mod:`cogno_cortex.skills.search_history` — search what THIS contact said before, through a

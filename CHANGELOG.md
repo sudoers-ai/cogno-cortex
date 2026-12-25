@@ -15,6 +15,12 @@
 - The model fills neither the scope nor the reader. The schemas and the answers a model reads are
   pinned by digest in `tests/unit/test_search_history.py` and `tests/unit/test_knowledge_search.py`.
   Wiring: `docs/HOST_INTEGRATION.md` § 9.
+- **`cogno_cortex.skills.web_search_provider`** (extra `web`): a ready `SearchProvider` for
+  `web_search`. `BraveSearchProvider` (one attempt, the key in a header only), a daily allowance per
+  tenant in memory (`DailySearchQuota`) or over a store the host injects (`PersistedSearchQuota`),
+  `QuotaSearchProvider` in front of the provider, and `probe_brave_key` to check a key when it is
+  saved. A store that fails never refuses a search: the call is counted in memory and told to
+  `on_store_unavailable`. `web_search` itself is unchanged and still takes any provider.
 
 ### Added (off by default)
 

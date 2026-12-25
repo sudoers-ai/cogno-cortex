@@ -168,7 +168,24 @@ source = build_dispatcher([WEB_SEARCH_MANIFEST, WEB_FETCH_MANIFEST],
 
 `my_provider` is yours: anything with `async search(query, n) -> list[SearchHit]`. Enforce your
 allowance in it (or in a wrapper) and raise `SearchQuotaExceeded` to refuse; bill from the records'
-`provider_calls`. The skills refuse personal data in a query or a URL BEFORE your provider or any
+`provider_calls`. A ready one, over Brave Search (extra `web`):
+
+```python
+from cogno_cortex.skills.web_search_provider import (PersistedSearchQuota, QuotaSearchProvider,
+                                                     build_provider)
+
+quota = PersistedSearchQuota(my_quota_store, 200,                       # once per process
+                             on_store_unavailable=my_notice)
+engine = build_provider("brave", brave_key)                             # None without a key
+my_provider = QuotaSearchProvider(engine, quota, tenant_id) if engine else None
+```
+
+`my_quota_store` has one method, `async take(tenant_id, utc_day, max_per_day) -> bool`, and it must be
+atomic. While it does not answer the calls are counted in memory, under the same ceiling, and
+`my_notice(tenant_id, exc)` hears of each one. `DailySearchQuota(200)` is the same allowance with no
+store.
+
+The skills refuse personal data in a query or a URL BEFORE your provider or any
 site is reached, and the fetch refuses private addresses, odd ports, large or non-text responses
 and long redirect chains. The full contract is in [`WEB_TOOLS.md`](WEB_TOOLS.md).
 

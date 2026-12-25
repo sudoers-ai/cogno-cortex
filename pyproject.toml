@@ -43,7 +43,8 @@ Issues = "https://github.com/sudoers-ai/cogno-cortex/issues"
 # `main` after the 0.1.1 release, so CI installs it from git until a release carries it.
 documents = ["cogno-engram>=0.1.1,<0.2"]
 # `cogno_cortex.skills.web_fetch` downloads a page with httpx and extracts its main text with
-# trafilatura. `web_search` needs neither (its provider is the host's). trafilatura is a
+# trafilatura. `web_search` needs neither (its provider is injected; the ready one,
+# `cogno_cortex.skills.web_search_provider`, needs httpx). trafilatura is a
 # PREFERENCE, not a requirement of the code: without it the skill falls back to a standard-library
 # tag stripper (`web_fetch.strip_tags`), which the unit suite exercises on every run.
 web = ["httpx>=0.24", "trafilatura>=1.6"]

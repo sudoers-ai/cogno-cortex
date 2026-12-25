@@ -54,8 +54,12 @@ Build the dispatcher per turn (cheap) so `names`/`metadata` reflect the current 
   |---|---|
   | the commit record (`side_effect`) | the call counts as a write that happened, when the skill writes |
   | the confirmation hold (`needs_confirmation`) | not a question: the payload is an ordinary result |
+  | an idempotency guard in front (`IdempotentDispatcher`) | the call is done: the same call again, the person's yes included, is answered "already done" and does not run |
   | a call that failed (`ok=False`) | still a failure: no write, no question |
 
+  So a skill that really asked, and answered with the text `"true"`, has its question taken for a write
+  and the yes to it refused as a repeat, with nothing written. A write that runs twice is the worse
+  mistake, which is why the reading goes this way; look for the event and make the skill answer `True`.
   A provider that builds a `SkillResult` from JSON converts the field itself. Code that reads a
   `SkillResult` straight from the bus compares it with `is True`: the text `"false"` is truthy.
 - a skill that **raises** propagates (a bug/infra fault is not silently swallowed).
@@ -67,13 +71,56 @@ Build the dispatcher per turn (cheap) so `names`/`metadata` reflect the current 
   and only `False` itself is `False` (`None`, `0` or a word is not). A destructive skill always
   has `mutating=True`: it is masked in read-only turns, and its confirmed call is on the turn's
   commit record, so a turn that fails afterwards is not one that "wrote nothing".
-- `discover()` reads both the same way: `false` (any case), or no line at all, is the harmless
-  answer; `no`, `off`, an empty value, a value with a comment after it, or a key written in a
+- `discover()` reads both the same way: `false` (any case) is the harmless answer, and so is leaving
+  ONE of the two out; `no`, `off`, an empty value, a value with a comment after it, or a key written in a
   way the parser does not read (indented, quoted, with `=`) is not. An unreadable `priority`
   becomes the default. Each is one `event=skill_field_invalid` in the log, and the other skills
   load as usual.
-- a folder whose `SKILL.md` cannot be read (not UTF-8, a frontmatter that never closes) is
-  skipped with one `event=skill_load_failed`, and the others load. `load_skill_dir` raises.
+- a flag that seems to be given is not a flag left out: a key one slip away (`destructve: true`), a
+  second field on the line (`name: x, destructive: true`), a line that starts with the name and has no
+  `:` (`destructive true`), a key that holds it (`is_destructive: true`, `is_destructive true`,
+  `annotations: {destructiveHint: true}`), or a line of the BODY (`destructive: true` under a
+  frontmatter closed too early). A second block of fields under the first, up to the next `---`, is read
+  with all of these. The flag is `True`, whatever the value, with the same event. A comment (`# …`), a
+  tag and a word in a sentence give nothing.
+- **of a file that says two things, the strict reading is used.** A flag given as `false` does not stand
+  against a value that says otherwise, in the header or in a second block of fields: the flag's name as the
+  value of another field (`policy: destructive`, `policy: [read, destructive]`), a field called read-only
+  that is not a yes (`read_only: false`, `annotations: {readOnlyHint: false}`), or the flag itself in the
+  second block (`destructive: true`). `policy: destructive` makes a skill that is confirmed first;
+  `read_only: false` makes one that writes, and is not confirmed for that alone. Each flag is one
+  `event=skill_contradicted`, with the count of the values against it. `read_only: true` beside
+  `mutating: true` is said too, and frees nothing. A title, a description, a tag, a keyword, a comment and
+  a sentence contradict nothing, and neither does a line of the instructions outside a block of fields. A
+  sample header inside the instructions, with its `---` lines, is a second block: write the sample without them.
+- a folder whose `SKILL.md` cannot be read is skipped with one `event=skill_load_failed`, and the
+  others load; `load_skill_dir` raises. That is a file that is not UTF-8, and a frontmatter that is
+  there and cannot be read: a title or any text before it, its first `---` missing, one that never
+  closes (only a line of `---` and nothing else closes it), one that is a list, a sentence or `{...}`
+  instead of one field per line. A byte-order mark, blank lines before it, spaces after a `---` and
+  CRLF line ends are fine.
+- **harmless is stated, never assumed.** A `SKILL.md` that gives neither `mutating` nor `destructive`
+  (no frontmatter, an empty one, a name and a description, or another format's words, such as
+  `policy: destructive` or `read_only: true`) is LOADED, not refused, as the strictest skill: it writes
+  and must be confirmed first, with one `event=skill_undeclared`. One of the two is enough to declare
+  (`mutating: false` is a read-only skill). Another format's word never makes a skill harmless, and one that
+  says it is not makes it strict: see the item above on a file that says two things.
+- **a name speaks for one skill.** The policy question, and a provider that runs a skill by its name,
+  know nothing but the name. Folders of one root that share a `name` are ALL refused by `discover()`:
+  nothing says which is right. In `register_all` and `build_dispatcher` **the first one stays**, and a
+  later one of that name is refused, in one list (two roots joined, manifests built in code) or between
+  two calls, the stricter one included. So list your own skills FIRST and a third party's after them.
+  The same folder read again replaces itself with what the file says now, and when it declares less than it
+  did (it was `destructive`, and is not) one `event=skill_loosened` names the flags. A folder is its resolved
+  path (`metadata["source_dir"]`): one relative path read from two working directories is two folders, and so
+  is a link that now leads elsewhere. To replace a manifest built in code, register it in a new registry and
+  bus. Capitals, spaces around a name and characters that do not show make no difference. Each refusal is one WARNING, `event=skill_name_repeated`, and raises nothing: the
+  application starts without that skill, or without both of one root. `SkillRegistry.register` and
+  `SkillBus.register_manifest` still replace.
+- to list the folders of an application that this refuses, or reads as undeclared, before it is
+  deployed: run `register_all(manifests, SkillRegistry(), SkillBus())` over the list it registers (for
+  skills on disk, `discover(root)` of every root, joined) with the `cogno_cortex` logger at WARNING,
+  and look for `skill_load_failed`, `skill_undeclared`, `skill_contradicted` and `skill_name_repeated`.
 
 ## 4. Custom providers (shell / http / remote)
 

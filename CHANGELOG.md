@@ -40,6 +40,41 @@
   so a host can record why nothing came back. Numbers only. The answers, the passages and their order
   do not change. `docs/CONSULT_DOCUMENTS.md`.
 
+### Changed (stricter: read this before upgrading)
+
+- **`discover()` refuses a `SKILL.md` whose header is there and cannot be read.** A title or any text
+  before the first `---`, that line missing, a header that never closes or that is a list, a sentence or
+  `{...}`: every field used to be lost in silence, and a tool declared `destructive` loaded as harmless.
+  The folder is skipped now with one `event=skill_load_failed`, and `load_skill_dir` raises
+  `ValueError`. Only a line of `---` and nothing else closes a header; `---- notes ----` used to.
+- **A `SKILL.md` that gives neither `mutating` nor `destructive` is a skill to be confirmed first.** No
+  header, an empty one, a name and a description, or another format's words (`policy: destructive`,
+  `read_only: false`): it loaded as harmless, and loads now with both `True` and one
+  `event=skill_undeclared`. **A skill that only reads has to say `mutating: false`.** With one of the two
+  given, the other keeps its default, `False`.
+- **A name speaks for one skill.** The last skill of a name used to win in silence, its harmless declaration
+  included. `discover()` refuses every folder of a root that shares a name. In `register_all` and
+  `build_dispatcher` **the first skill of a name stays** and a later one is refused, in one list or between
+  two calls, the stricter one included: list your own skills before anybody else's. The same folder read
+  again still replaces itself, with one `event=skill_loosened` when it declares less than it did; a manifest
+  built in code does not. `metadata["source_dir"]` is the resolved path, so one relative path read from two
+  places is two folders and no longer one skill. Each refusal is one WARNING, `event=skill_name_repeated`
+  (the name's digest and the count), and raises nothing: the application starts without that skill, or
+  without both of one root. Capitals, spaces around the name and characters that do not show make no
+  difference.
+- **A flag that seems to be given is not a flag left out.** `destructve: true` (one slip of the
+  keyboard), `name: x, destructive: true`, `destructive true`, `is_destructive: true`,
+  `annotations: {destructiveHint: true}` (any key that holds the name, nested or not), or a
+  `destructive: true` under a header closed too early, or any of these in a second block of fields under
+  the first: the flag is `True`, with the `event=skill_field_invalid` an unreadable value has. All of
+  them read as harmless before.
+- **Of a header that says two things, the strict reading is used.** `destructive: false` beside
+  `policy: destructive`, `mutating: false` beside `read_only: false` or `annotations: {readOnlyHint:
+  false}`, or either over a second block of fields that says `true`, loaded as harmless with nothing in the
+  log. The flag is `True` now, with one `event=skill_contradicted` that carries the count of the values
+  against it. A title, a description, a tag and a sentence contradict nothing.
+- How to list what an application's own skills would lose: `docs/HOST_INTEGRATION.md` § 3.
+
 ### Fixed
 
 - **A destructive skill is a skill that writes.** `SkillManifest` sets `mutating` with `destructive`,
@@ -70,8 +105,8 @@
   confirmed call reports its write as before.
 - **`discover()` reads an unclear `mutating` as a skill that writes.** Only the word `false` (any case)
   declares a read-only skill. `on`, an empty value, a word in another language or a value with a comment
-  after it used to be read as `false`; so did `no` and `0`. A skill with no `mutating` line keeps the
-  manifest's default, `False`.
+  after it used to be read as `false`; so did `no` and `0`. A skill that gives `destructive` and
+  no `mutating` line keeps the manifest's default, `False`.
 - **An unreadable `priority` no longer stops the discovery.** It raised out of `discover()` and no skill
   of the folder was loaded. That skill gets the default, and the others load.
 - A field that could not be read is logged as `event=skill_field_invalid`, with the field's name and
@@ -79,6 +114,11 @@
 
 ### Tests
 
+- A grid of the ways a `SKILL.md` can declare a flag (the shape of the header, the spelling of the key,
+  the type of the value) asserts what each one gives.
+- `- destructive: true` in a header, and a call that failed with text in `needs_confirmation`, have
+  their tests. The price of a question asked with the text `"true"` (it counts as the write, and the yes
+  to it is refused as a repeat) is written in `docs/HOST_INTEGRATION.md` § 3 and held by a test.
 - The Postgres leg opens only a database named in `tests/pg_guard.py`, by its exact name, read from the
   connection string with libpq's own parser (`tests/unit/test_pg_guard.py`, no connection). A refusal
   quotes nothing of the string. The `dev` extra asks for `cogno-engram[postgres]`, which brings that

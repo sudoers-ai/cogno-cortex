@@ -52,9 +52,13 @@ class MathTool(BaseTool):
 
 Pair it with a `SKILL.md` (frontmatter: `name`, `description`, `tags`, `priority`,
 `mutating`, `destructive` + operational instructions in the body) in a directory,
-and `discover()` loads it. `mutating: false`, or no `mutating` line, is a read-only skill;
-any other value is a skill that writes. `destructive` is read the same way: any value but
-`false` is a skill to be confirmed first, and a destructive skill always writes.
+and `discover()` loads it. The frontmatter starts the file: one that is out of its place, or that
+cannot be read, refuses the folder, and a file that gives neither `mutating` nor `destructive` is a
+skill that writes and is confirmed first: a skill that only reads says `mutating: false`. Any other
+value is a skill that writes. `destructive` is read the same way: any value but `false` is a skill to
+be confirmed first, and a destructive skill always writes. With one of the two given, the other is
+`false`. A file that says two things (`destructive: false` and `policy: destructive`) gets the strict
+reading. Two folders of one name are both refused; in `register_all` the first skill of a name stays.
 
 ## Wire it to the EGO
 

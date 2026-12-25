@@ -33,7 +33,13 @@ logger = logging.getLogger(__name__)
 def _asks(name: str, result: SkillResult) -> bool:
     """Did the skill ask instead of committing? Only ``True`` itself says so: it is a promise that
     nothing was written, and text or a number (``"false"``, ``"true"``, ``1``) is not that promise.
-    Such a value is reported, never coerced; the value itself stays out of the line."""
+    Such a value is reported, never coerced; the value itself stays out of the line.
+
+    The price is paid by a skill that DID ask and answered ``"true"``. When it writes, its question
+    counts as a write that happened: nothing is held for a yes, and behind an idempotency guard the
+    person's yes, the same call again, is withheld as already done, although nothing was written. That
+    is the side chosen on purpose, because the other one runs a write twice; the cure is in the skill,
+    which must answer ``True``, and ``event=skill_result_invalid`` is how to find it."""
     if not isinstance(result.needs_confirmation, bool):
         logger.warning("event=skill_result_invalid skill=%s field=needs_confirmation used=false",
                        log_label(name))

@@ -370,6 +370,42 @@ def test_a_flag_given_under_the_frontmatter_is_not_a_flag_left_out(tmp_path, cap
         "event=skill_field_invalid skill=s field=destructive used=true"]
 
 
+@pytest.mark.parametrize("line", [
+    "destructve: true", "destructive true", "name: s, destructive: true", "is_destructive: true",
+    "policy: {destructive: true}", "destructve: false",
+])
+@pytest.mark.parametrize("body", [
+    "---\n{}\n---\nUse it.", "{}\n---\nUse it.", "\n\n---\n---  \nname: s\n{}\n---\nUse it.",
+    "---\n{}\nUse it.", "# A title\n---\nname: s\n{}\n---\nUse it.",
+], ids=["a second block", "no fence before it", "fences first", "never closed", "after a title"])
+def test_a_second_block_is_read_as_the_first_one_is(tmp_path, caplog, line, body):
+    """The header says the skill does not write, and closes. What stands under it, up to the next
+    ``---``, is where a field lands when the first ``---`` is one line too early."""
+    skill = _write_skill(tmp_path, "s")
+    (skill / "SKILL.md").write_text("---\nname: s\nmutating: false\n---\n" + body.format(line),
+                                    encoding="utf-8")
+    with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
+        man = load_skill_dir(skill)
+    assert man.destructive is True and man.mutating is True
+    assert [r.getMessage() for r in caplog.records] == [
+        "event=skill_field_invalid skill=s field=destructive used=true",
+        "event=skill_field_invalid skill=s field=mutating used=true"]
+
+
+@pytest.mark.parametrize("body", [
+    "Read only.\n\n---\n\nDestructive actions are elsewhere.", "Use it.\nDestructive true or not",
+    "Use it.\n\n---\n\nDestructive actions are elsewhere.\n\n---\n\nMore.",
+    "---\ndestructive: false\n---\nUse it.", "| a | b |\n|---|---|\n| destructve | 2 |",
+    "tags:\n- destructive\n---\nUse it.",
+], ids=["after a rule", "no rule", "between two rules", "it says no", "a table", "a tag"])
+def test_instructions_with_a_rule_in_them_are_not_a_second_block(tmp_path, caplog, body):
+    skill = _write_skill(tmp_path, "s")
+    (skill / "SKILL.md").write_text(f"---\nname: s\nmutating: false\n---\n{body}", encoding="utf-8")
+    with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
+        man = load_skill_dir(skill)
+    assert (man.mutating, man.destructive) == (False, False) and caplog.records == []
+
+
 @pytest.mark.parametrize("body, lines", [
     ("destructive: true", ("mutating: false", "destructive: false")),
     ("mutating: false\ndestructive: false", ("mutating: false",)),

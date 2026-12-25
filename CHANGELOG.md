@@ -61,8 +61,9 @@
   the name and characters that do not show make no difference.
 - **A flag that seems to be given is not a flag left out.** `destructve: true` (one slip of the
   keyboard), `name: x, destructive: true`, `destructive true`, `is_destructive: true`, or a
-  `destructive: true` under a header closed too early: the flag is `True`, with the
-  `event=skill_field_invalid` an unreadable value has. All of them read as harmless before.
+  `destructive: true` under a header closed too early, or any of these in a second block of fields under
+  the first: the flag is `True`, with the `event=skill_field_invalid` an unreadable value has. All of
+  them read as harmless before.
 - How to list what an application's own skills would lose: `docs/HOST_INTEGRATION.md` § 3.
 
 ### Fixed

@@ -16,7 +16,7 @@ and never in the permissive direction: ``mutating`` and ``destructive`` are ``Fa
 ``false`` alone, and any other value is a skill that writes, or one that must be confirmed first
 (and therefore writes: :class:`~cogno_cortex.types.SkillManifest`); so is a line that seems to give
 one of the two and is not read (``destructve: true``, ``name: x, destructive: true``, ``destructive
-true``), and a flag given under the frontmatter instead of in it. An unreadable ``priority`` is
+true``), and a flag given under the frontmatter instead of in it, a second block of fields included. An unreadable ``priority`` is
 the manifest's default. Each is said in a WARNING (``event=skill_field_invalid``) that names the
 field and never its value.
 
@@ -194,6 +194,22 @@ def _seems_to_give(line: str, name: str) -> bool:
         _one_slip(start[:size], name) for size in sizes)
 
 
+def _later_blocks(body: str) -> list[str]:
+    """The lines under a frontmatter that a line of ``---`` closes, as it would close a second one: the
+    first such block, and any other with a line written like a field. The text after the last ``---`` is
+    no block, unless that ``---`` is the one line that opens it."""
+    blocks: list[list[str]] = [[]]
+    for line in body.splitlines():
+        if line.rstrip() == "---":
+            blocks.append([])
+        else:
+            blocks[-1].append(line)
+    closed = blocks if len(blocks) == 2 and not blocks[0] else blocks[:-1]
+    held = [block for block in closed if any(map(str.strip, block))]
+    return [line for block in held if block is held[0] or any(map(_FIELD_RE.match, block))
+            for line in block]
+
+
 def _declared_flag(frontmatter: str, body: str, name: str, skill_dir: Path) -> Optional[bool]:
     """``mutating`` or ``destructive`` as the file states it; ``None`` when it states nothing.
 
@@ -201,7 +217,8 @@ def _declared_flag(frontmatter: str, body: str, name: str, skill_dir: Path) -> O
     table while writes are masked; the tool runs without asking). Only the word ``false`` gives it,
     and only when every line that gives the field a value says so: a key the simple parser does not
     see, a misspelled one, or a second line that says otherwise, is not a field left out. Neither is
-    a flag that only a line of the ``body`` gives: the frontmatter was closed too early."""
+    a flag that only a line of the ``body`` gives, or a line of a second block seems to give: the
+    frontmatter was closed too early."""
     values, unread = [], "?"
     for line in frontmatter.splitlines():
         given = _DECLARES_RE.match(line)
@@ -210,9 +227,14 @@ def _declared_flag(frontmatter: str, body: str, name: str, skill_dir: Path) -> O
         elif _seems_to_give(line, name):
             values.append(unread)
     if not values:
-        under = [m for m in map(_DECLARES_RE.match, body.splitlines())
-                 if m and (m.group(1) or "").lower() == name]
-        values = [unread for m in under if m.group(2).strip().strip("'\"").lower() != "false"]
+        for lines, seems in ((body.splitlines(), False), (_later_blocks(body), True)):
+            for line in lines:
+                given = _DECLARES_RE.match(line)
+                if given and (given.group(1) or "").lower() == name:
+                    if given.group(2).strip().strip("'\"").lower() != "false":
+                        values.append(unread)
+                elif seems and _seems_to_give(line, name):
+                    values.append(unread)
     if not values:
         return None
     if all(value == "false" for value in values):

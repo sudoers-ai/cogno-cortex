@@ -79,8 +79,9 @@ Build the dispatcher per turn (cheap) so `names`/`metadata` reflect the current 
 - a flag that seems to be given is not a flag left out: a key one slip away (`destructve: true`), a
   second field on the line (`name: x, destructive: true`), a line that starts with the name and has no
   `:` (`destructive true`), a key that ends with it (`is_destructive: true`), or a line of the BODY
-  (`destructive: true` under a frontmatter closed too early). The flag is `True`, whatever the value,
-  with the same event. A comment (`# …`), a tag and a word in a sentence give nothing. Any OTHER key
+  (`destructive: true` under a frontmatter closed too early). A second block of fields under the first,
+  up to the next `---`, is read with all of these. The flag is `True`, whatever the value, with the same
+  event. A comment (`# …`), a tag and a word in a sentence give nothing. Any OTHER key
   that is not a field is not read (`read_only: false`, `policy: destructive`; see "harmless is stated").
 - a folder whose `SKILL.md` cannot be read is skipped with one `event=skill_load_failed`, and the
   others load; `load_skill_dir` raises. That is a file that is not UTF-8, and a frontmatter that is

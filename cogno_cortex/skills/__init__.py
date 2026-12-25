@@ -23,4 +23,6 @@ here is the moment its extra becomes a requirement).
   ``HistorySearcher`` the host injects (no extra).
 * :mod:`cogno_cortex.skills.knowledge_search` — look up the relations the business has recorded,
   through a ``KnowledgeLookup`` the host injects, read as the reader the host names (no extra).
+* :mod:`cogno_cortex.skills.doc_catalog` — no skill: a closed catalog of markdown topics from a
+  folder the host gives, and the port that ranks them for a question (no extra).
 """

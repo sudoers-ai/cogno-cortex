@@ -58,7 +58,8 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   value of third-party origin a line carries: it is what an operator needs to see which site
   refused or failed.
 - `cogno_cortex`, `cogno_cortex.skills`, `cogno_cortex.skills._web`,
-  `cogno_cortex.skills.search_history`, `cogno_cortex.skills.knowledge_search` and
+  `cogno_cortex.skills.search_history`, `cogno_cortex.skills.knowledge_search`,
+  `cogno_cortex.skills.doc_catalog` and
   `cogno_cortex.{types,base,registry,dispatcher}` — nothing.
 
 `query_sha` is 16 hex characters of SHA-256 over the normalised query: de-identification, not

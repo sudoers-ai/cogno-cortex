@@ -21,6 +21,14 @@
   `QuotaSearchProvider` in front of the provider, and `probe_brave_key` to check a key when it is
   saved. A store that fails never refuses a search: the call is counted in memory and told to
   `on_store_unavailable`. `web_search` itself is unchanged and still takes any provider.
+- **`cogno_cortex.skills.doc_catalog`** (no extra, and no skill: no tool and no manifest): a closed
+  catalog of the markdown topics of a folder the host gives (`KnowledgeCatalog`), the port that ranks
+  them for a question (`KnowledgeIndex`) with a deterministic one ready (`LexicalIndex`), and the list
+  of topics a model reads (`format_topic_list`). The folder, the text fold and the tokenizer are
+  parameters, and an empty folder argument is a `ValueError`, never the current directory. A topic is
+  found by a key and never by a path; nothing is logged; the list passes `sanitize_untrusted` with the
+  turn's tool names, each line and then all of them, so a file cannot take another topic out of it.
+  Wiring: `docs/HOST_INTEGRATION.md` § 10.
 
 ### Added (off by default)
 

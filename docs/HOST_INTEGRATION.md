@@ -220,7 +220,35 @@ in parallel, the turn waits for it at most until its `ceiling_s` counted from th
 while the old one answers. When its decision carries an `_answer`
 (`{"text": …, "whole": bool}`) that text is the answer, and the lookup is the fallback.
 
-## 10. What stays yours
+## 10. A catalog of curated topics
+
+`cogno_cortex.skills.doc_catalog` serves a handful of markdown files that ship with your agent: how
+the product works, the opening hours, the return policy. It is not a skill. What a host does with it
+is its own: quote the best topic in a prompt, answer a help page, put a tool of its own in front.
+
+```python
+from cogno_cortex.skills.doc_catalog import (KnowledgeCatalog, LexicalIndex, format_topic_list,
+                                             tokenizer)
+
+catalog = KnowledgeCatalog(my_folder)                 # once per process: the files are read here
+index = LexicalIndex(catalog, tokenizer(my_fold))     # or any object with `async search(query, k)`
+
+chosen = [catalog.read(name) for name in await index.search(question, k=2)]
+listing = format_topic_list(catalog.topics(), tool_names=turn_tool_names)
+```
+
+- **The folder is yours, and it is read once.** A folder that does not exist is an empty catalog, with
+  no line in the log: check `catalog.topics()` at start-up. An empty setting, `None` or a file is a
+  `ValueError`. An edited file is seen at the next start.
+- **One fold.** `my_fold` is the function your application already compares text with. The same
+  callable folds the files and the question.
+- **`format_topic_list` passes the prompt guard; a `DocEntry` does not.** Whoever writes a `title` or a
+  `content` in a prompt runs it through `cogno_anima.security.prompt_guard.sanitize_untrusted` with
+  the turn's tool names, as every skill here does. Curated text is still text from a file.
+- **For documents people upload**, with an owner, readers and passages, this is the wrong tool:
+  see § 7.
+
+## 11. What stays yours
 
 Concrete skills (the product), shell/http/remote providers, persona selection
 (`cogno-persona`), RBAC, metering, MCP transport. cortex is the framework; you bring

@@ -183,6 +183,27 @@ a prompt is built with: the executor can go and look before it says there is no 
 fills a query; whose history, which graph and which reader come from the host. Wiring:
 [`docs/HOST_INTEGRATION.md`](docs/HOST_INTEGRATION.md) § 9.
 
+### Pieces under a skill
+
+Not skills: no tool, no manifest, nothing a model calls. They are what a skill, or a prompt, of yours
+is built over.
+
+| Module | Extra | What it does |
+|---|---|---|
+| `doc_catalog` | none | a closed catalog of curated markdown topics from a folder you give, a deterministic ranking over them (`LexicalIndex`, or any `KnowledgeIndex` of yours), and the list of topics a model reads |
+
+```python
+from cogno_engram.textfold import fold          # or yours: one fold for the whole application
+from cogno_cortex.skills.doc_catalog import KnowledgeCatalog, LexicalIndex, tokenizer
+
+catalog = KnowledgeCatalog("./topics")                       # one topic per *.md, read once
+index = LexicalIndex(catalog, tokenizer(fold))
+names = await index.search("when are you open?", k=2)        # names, best first
+topic = catalog.read(names[0]) if names else None            # a key, never a path
+```
+
+Wiring: [`docs/HOST_INTEGRATION.md`](docs/HOST_INTEGRATION.md) § 10.
+
 ## What stays at the host
 
 The concrete skills (shell/browser/...), the web search key and its ceiling, shell/http/remote **providers**
@@ -228,8 +249,8 @@ Every `.md` of this repository.
 
 - [`docs/HOST_INTEGRATION.md`](docs/HOST_INTEGRATION.md) — how a host wires cortex: the pieces,
   the per-turn flow, how a skill becomes a tool, custom providers, composing with MCP and native
-  tools, feedback and metering, § 7, `consult_documents`, § 8, the web skills, and § 9, the two
-  memory skills.
+  tools, feedback and metering, § 7, `consult_documents`, § 8, the web skills, § 9, the two
+  memory skills, and § 10, the catalog of topics.
 - [`docs/CONSULT_DOCUMENTS.md`](docs/CONSULT_DOCUMENTS.md) — the full contract of the documents
   skill: the two gates, the description, the two fused searches, the floors and their one
   exception, reading a document whole, «did you mean…?» over a negative, what the executor reads,

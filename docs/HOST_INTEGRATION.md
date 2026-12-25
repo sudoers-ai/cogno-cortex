@@ -113,8 +113,8 @@ Build the dispatcher per turn (cheap) so `names`/`metadata` reflect the current 
   The same folder read again replaces itself with what the file says now, and when it declares less than it
   did (it was `destructive`, and is not) one `event=skill_loosened` names the flags. A folder is its resolved
   path (`metadata["source_dir"]`): one relative path read from two working directories is two folders, and so
-  is a link that now leads elsewhere. To replace a manifest built in code, register it in a new registry and bus. Capitals, spaces around a name and characters that do not
-  show make no difference. Each refusal is one WARNING, `event=skill_name_repeated`, and raises nothing: the
+  is a link that now leads elsewhere. To replace a manifest built in code, register it in a new registry and
+  bus. Capitals, spaces around a name and characters that do not show make no difference. Each refusal is one WARNING, `event=skill_name_repeated`, and raises nothing: the
   application starts without that skill, or without both of one root. `SkillRegistry.register` and
   `SkillBus.register_manifest` still replace.
 - to list the folders of an application that this refuses, or reads as undeclared, before it is

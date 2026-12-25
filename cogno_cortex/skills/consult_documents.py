@@ -351,6 +351,23 @@ _ID_UNSAFE = re.compile(r"[^\w:.\-]")
 # ── what the host injects ────────────────────────────────────────────────────────────
 
 @dataclass(frozen=True)
+class BestCut:
+    """How close a *nothing relevant* reading came: the scores of the best passage it CUT and the
+    number that passage missed. Numbers only: no id, no title, no text.
+
+    ``score`` is the passage's score on the reading's scale (``ConsultRecord.lexical``), and
+    ``vector_score`` / ``lexical_score`` the store's two halves of it, the meaning half and the words
+    half. ``vector_score`` is ``None`` on a lexical result, where meaning was not measured. ``missed``
+    is the threshold of the gate named by ``ConsultRecord.cut_by``: the floor, which ``score`` did not
+    reach, or the lexical evidence floor, which ``lexical_score`` did not."""
+
+    score: float
+    vector_score: Optional[float]
+    lexical_score: Optional[float]
+    missed: float
+
+
+@dataclass(frozen=True)
 class ConsultRecord:
     """What ONE execute spent and found — content-free (ids, numbers, closed labels).
 
@@ -375,7 +392,8 @@ class ConsultRecord:
     floor (those that passed by heading included) — ``None`` on a lexical result or when none
     cleared it. ``cut_by`` says which gate
     produced a *nothing relevant* (:data:`VALID_CUTS`); ``None`` when the reading had hits or the
-    search failed.
+    search failed. ``best_cut`` is then the best passage that gate cut, in numbers
+    (:class:`BestCut`); ``None`` whenever ``cut_by`` is, and when no passage came back at all.
 
     **The whole reading (P9).** ``mode`` says how the answer showed the documents
     (:data:`VALID_MODES`): ``passages`` as always, ``document`` when at least one was read WHOLE
@@ -443,6 +461,9 @@ class ConsultRecord:
     #: kept to ONE document's passages instead of reading it in order. ``False`` on every other
     #: execute, so a record from before this path reads exactly as it did.
     subject_in_document: bool = False
+    #: The scores of the best passage a *nothing relevant* cut (:class:`BestCut`), so a host can
+    #: record why nothing came back. The payload, the evidence and the passages never depend on it.
+    best_cut: Optional[BestCut] = None
 
 
 def _unit(name: str, value: object) -> float:
@@ -1010,6 +1031,35 @@ def _decide(fused: "Sequence[_Fused]", *, floor: float, lexical: bool, limit: in
             cut = CUT_LEXICAL_EVIDENCE
     passed = [] if cut else cleared[:limit]
     return passed, below, rescued, support, cut
+
+
+def _measured(value: Any) -> Optional[float]:
+    """A store's number as a record writes it; ``None`` for what is not a finite number."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return round(number, 6) if math.isfinite(number) else None
+
+
+def _best_cut(fused: "Sequence[_Fused]", rescued: "Sequence[_Fused]", *, cut: Optional[str],
+              floor: float, lexical: bool, lexical_evidence_floor: float) -> Optional[BestCut]:
+    """The best passage a *nothing relevant* reading cut, among those the gate that decided
+    (``cut``, :func:`_decide`) had in front of it: every passage read for the floor; for the
+    lexical evidence, the ones that cleared the floor or, with none, the ones their heading
+    ``rescued``. Of equal scores, the first in the reading's order. ``None`` when there was
+    none to cut. Pure."""
+    if cut == CUT_LEXICAL_EVIDENCE:
+        seen, missed = [f for f in fused if f.score >= floor] or rescued, lexical_evidence_floor
+    else:
+        seen, missed = fused, floor
+    scored = [f for f in seen if math.isfinite(f.score)]
+    if not scored:
+        return None
+    best = max(scored, key=lambda f: f.score)
+    return BestCut(score=round(best.score, 6),
+                   vector_score=None if lexical else _measured(getattr(best.hit, "vector_score", None)),
+                   lexical_score=_measured(best.hit.lexical_score), missed=missed)
 
 
 def _clip(text: str, limit: int) -> str:
@@ -1622,6 +1672,9 @@ class ConsultDocumentsTool(BaseTool):
                    ([f"cut_by={cut}"] if cut else []) + \
                    [f"degraded={m}" for m in base.degradations]
         if not passed:
+            base = replace(base, best_cut=_best_cut(
+                fused, rescued, cut=cut, floor=floor, lexical=lexical,
+                lexical_evidence_floor=access.lexical_evidence_floor))
             # VQD-2(b): the closed list rides the RECORD, for the host to ask with; the payload
             # the executor reads is the negative of always (module docstring).
             if access.suggest_sections:
@@ -1936,6 +1989,7 @@ __all__ = [
     "MAX_SECTION_CHARS",
     "MAX_SECTIONS_PER_DOCUMENT",
     "MAX_SECTIONS_CHARS",
+    "BestCut",
     "ConsultRecord",
     "DocumentsAccess",
     "ConsultDocumentsTool",

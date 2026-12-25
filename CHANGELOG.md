@@ -35,6 +35,10 @@
   renders the same bytes on any machine. Every word on the page, the dates and the amounts are the
   host's (`PdfLabels`, with plain English defaults); amounts are integer cents (`format_cents`). `fpdf2`
   is imported when a document is rendered. Wiring: `docs/HOST_INTEGRATION.md` § 11.
+- **`ConsultRecord.best_cut`**: when `consult_documents` answers *nothing relevant*, the scores of the
+  best passage it cut (`BestCut`: the score, its meaning and words halves, and the threshold it missed),
+  so a host can record why nothing came back. Numbers only. The answers, the passages and their order
+  do not change. `docs/CONSULT_DOCUMENTS.md`.
 
 ### Fixed
 

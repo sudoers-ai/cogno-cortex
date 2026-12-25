@@ -21,6 +21,7 @@ from cogno_cortex.skills.consult_documents import (
     META_DOCUMENTS_ACCESS,    # "documents_access" — the ONE metadata key the skill reads
     DocumentsAccess,          # what the host injects (frozen, validated at construction)
     ConsultRecord,            # what one call spent and found (content-free)
+    BestCut,                  # its `best_cut`: how close a "nothing relevant" came, in numbers
     MODE_PASSAGES, MODE_SECTION, MODE_DOCUMENT, VALID_MODES,   # how the documents were shown
     MIN_HEADING_WORDS,        # 2 — content words a section heading needs to be evidence
     MAX_SUGGESTED_SECTIONS,   # 3 — section titles a negative may offer (VQD-2(b))
@@ -251,6 +252,23 @@ The record says which gate cut (`cut_by`: `floor` | `lexical_evidence`), with th
 read (`lexical_evidence`, the highest `lexical_score` among the passages that cleared the floor)
 and each shown passage's `lexical_scores`.
 
+### How close a *nothing relevant* came: `best_cut`
+
+A *nothing relevant* names the gate that cut, and `ConsultRecord.best_cut` says by how much: the
+scores of the best passage that gate cut, as a `BestCut`.
+
+| field | what it is |
+|---|---|
+| `score` | the passage's score on the reading's scale (hybrid, or the words alone when `lexical`) |
+| `vector_score` | the meaning half of it; `None` on a lexical result, where it was not measured |
+| `lexical_score` | the words half of it |
+| `missed` | the threshold it did not reach: the floor (`cut_by=floor`, compare `score`) or the lexical evidence floor (`cut_by=lexical_evidence`, compare `lexical_score`) |
+
+* Numbers only: no passage id, no title, no text. A host may persist it as it is.
+* `None` when the reading had hits, when the search failed, when no passage came back, and on a
+  continuation or a section read by its title, which no threshold decides.
+* It changes nothing else: the payload, the evidence, the passages and their order are the same.
+
 ## Reading a document whole (P9)
 
 The best passages answer a question about ONE fact; a summary, a syllabus or «everything the
@@ -362,9 +380,9 @@ reaches a host that runs the skill through it. So each call appends a `ConsultRe
 `access.records`: `embedding_tokens` (summed over its one or two calls), `embedding_calls`,
 `usage_reported` (`False` = unknown, not zero), the variants searched (their LABELS, `user` /
 `model` — never the texts), which floor, the outcome, the degradations, how many fused passages
-the floor cut (`below_floor`), which gate cut a *nothing relevant* (`cut_by`) and the lexical
-evidence it read, how many passed the floor by their heading (`heading_match`; `below_floor`
-still counts them), the ids/scores/lexical scores/variants of the passages that passed, and how
+the floor cut (`below_floor`), which gate cut a *nothing relevant* (`cut_by`), the scores of the
+best passage it cut (`best_cut`) and the lexical evidence it read, how many passed the floor by
+their heading (`heading_match`; `below_floor` still counts them), the ids/scores/lexical scores/variants of the passages that passed, and how
 many of those fitted the answer (`shown`; with a whole reading, how many of them the answer
 COVERS), how the documents were shown (`mode`: `passages` | `section` | `document`), which were
 read whole (`whole_ids`), whether the budget cut one (`has_more`), whether this call was a

@@ -257,8 +257,10 @@ async def test_the_defaults_are_byte_for_byte_the_reading_and_the_schema_of_befo
             (dict(max_whole_chars=24000), QUERY, dict(within_document="nobody"))):
         for embedder in (emb(), emb(fail=True)):
             result, record = await run(acc(st, embedder, **options), query, **args)
-            seen.append([result.status, result.payload, result.evidence, result.usage,
-                         asdict(record)])
+            fields = asdict(record)
+            cut = fields.pop("best_cut")            # added after the digest was taken
+            assert (cut is None) is (record.cut_by is None)
+            seen.append([result.status, result.payload, result.evidence, result.usage, fields])
     assert {(row[-1]["outcome"], row[-1]["cut_by"], row[-1]["mode"], row[-1]["lexical"])
             for row in seen} >= {
         (OUTCOME_HITS, None, MODE_PASSAGES, False), (OUTCOME_HITS, None, MODE_PASSAGES, True),

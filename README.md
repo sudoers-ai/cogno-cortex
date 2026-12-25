@@ -52,7 +52,9 @@ class MathTool(BaseTool):
 
 Pair it with a `SKILL.md` (frontmatter: `name`, `description`, `tags`, `priority`,
 `mutating`, `destructive` + operational instructions in the body) in a directory,
-and `discover()` loads it.
+and `discover()` loads it. `mutating: false`, or no `mutating` line, is a read-only skill;
+any other value is a skill that writes. `destructive` is read the same way: any value but
+`false` is a skill to be confirmed first, and a destructive skill always writes.
 
 ## Wire it to the EGO
 
@@ -234,7 +236,8 @@ pip install -e ".[dev,documents,web]"   # dev pulls cogno-engram (the skill test
                                         # and fpdf2 (pdf_docs renders for real)
 pytest tests/unit -q            # fast, no network
 pytest tests/integration -q     # real EGO over Ollama, auto-skips if absent; the Postgres
-                                # leg needs CORTEX_TEST_PG_DSN naming a *test* database; the
+                                # leg needs CORTEX_TEST_PG_DSN opening the database named in
+                                # tests/pg_guard.py (`cortex_test`), and drops its tables; the
                                 # web_fetch leg starts its own local server (no network)
 ruff check cogno_cortex tests examples && mypy cogno_cortex      # as CI runs them
 python examples/host_min.py     # offline demo: discover → rank → bridge → execute

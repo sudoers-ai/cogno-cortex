@@ -54,12 +54,15 @@ pdf = ["fpdf2>=2.8"]
 dev = [
     # A HARD test dependency, never an `importorskip`: the skill's tests run against the REAL
     # `InMemoryDocumentStore`, and a suite that skips itself when the store is missing is green
-    # over nothing.
-    "cogno-engram>=0.1.1,<0.2",
+    # over nothing. `[postgres]` brings psycopg, whose parser is what the guard of the Postgres
+    # leg reads a DSN with (`tests/pg_guard.py`); its tests are unit tests and connect to nothing.
+    "cogno-engram[postgres]>=0.1.1,<0.2",
     # web_fetch's tests run against a real local HTTP server through httpx — hard, like engram.
     "httpx>=0.24",
     # pdf_docs' byte-level tests run over the real renderer; CI fails without it.
     "fpdf2>=2.8",
+    # `tests/unit/test_ci_runs_every_test_file.py` reads the workflows with a real YAML parser.
+    "pyyaml>=6.0",
     "pytest>=8.0",
     "pytest-asyncio>=0.23.0",
     "pytest-cov>=5.0",

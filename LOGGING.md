@@ -12,8 +12,16 @@ This library follows the Cogno house rule: **libraries emit, the host configures
 - **ERROR** — never emitted. The bus raises `SkillNotFoundError` / `RuntimeError`
   (no provider); `CortexDispatcher` maps an unknown tool to a recoverable
   `ToolResult(ok=False)`. The host decides how to surface failures.
-- **WARNING** — recoverable issues only: `event=skill_import_failed` when a skill
-  `.py` fails to import (the loader skips it and continues);
+- **WARNING** — recoverable issues only: `event=skill_import_failed file=<file|->
+  error=<ExceptionType>` when a skill `.py` fails to import (the loader skips it and continues);
+  `event=skill_load_failed skill=<folder|-> error=<ExceptionType>` when a skill's folder could not
+  be read (it is skipped, the others load). Never the exception's text, which may quote the file;
+  `event=skill_field_invalid skill=<folder|-> field=<field> used=<true|5|default>` when a
+  `SKILL.md` field (`mutating`, `destructive`, `priority`, `name`, `description`, `version`,
+  `provider`) could not be read and what stands in its place was used (never the value; the
+  folder's name only when it is a plain identifier);
+  `event=skill_result_invalid skill=<name|-> field=needs_confirmation used=false` when a skill
+  answered with something that is not a boolean there (never the value);
   `event=consult_documents_embed_unavailable error=<ExceptionType|width>` when the
   question could not be embedded (the search degrades to words);
   `event=consult_documents_search_failed error=<ExceptionType>` when the document
@@ -37,7 +45,9 @@ This library follows the Cogno house rule: **libraries emit, the host configures
 
 ## What gets logged
 - `cogno_cortex.bus` — DEBUG `event=skill_invoked`.
-- `cogno_cortex.loader` — WARNING `event=skill_import_failed`.
+- `cogno_cortex.loader` — WARNING `event=skill_import_failed`, `event=skill_load_failed`,
+  `event=skill_field_invalid`.
+- `cogno_cortex.dispatcher` — WARNING `event=skill_result_invalid`.
 - `cogno_cortex.skills.consult_documents` — the four `consult_documents_*` WARNINGs
   above (six call sites): an exception TYPE or a width, never the question, a title or a
   passage.
@@ -60,7 +70,7 @@ This library follows the Cogno house rule: **libraries emit, the host configures
 - `cogno_cortex`, `cogno_cortex.skills`, `cogno_cortex.skills._web`,
   `cogno_cortex.skills.search_history`, `cogno_cortex.skills.knowledge_search`,
   `cogno_cortex.skills.doc_catalog`, `cogno_cortex.skills.pdf_docs` and
-  `cogno_cortex.{types,base,registry,dispatcher}` — nothing.
+  `cogno_cortex.{types,base,registry}` — nothing.
 
 `pdf_docs` raises what `fpdf2` raises, and the message of its encoding error quotes a character of the
 row it could not draw. A host that catches it logs the exception's type.

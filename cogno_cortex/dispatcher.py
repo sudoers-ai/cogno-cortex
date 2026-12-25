@@ -16,15 +16,28 @@ or native dispatcher via ``cogno_anima.tools.CompositeDispatcher``.
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Optional, Sequence
 
 from cogno_anima.types import ToolResult
 
 from cogno_cortex.base import ToolContext
 from cogno_cortex.bus import LocalProvider, SkillBus, SkillNotFoundError, SkillProvider
-from cogno_cortex.loader import register_all
+from cogno_cortex.loader import log_label, register_all
 from cogno_cortex.registry import SkillRegistry
-from cogno_cortex.types import SkillManifest
+from cogno_cortex.types import SkillManifest, SkillResult
+
+logger = logging.getLogger(__name__)
+
+
+def _asks(name: str, result: SkillResult) -> bool:
+    """Did the skill ask instead of committing? Only ``True`` itself says so: it is a promise that
+    nothing was written, and text or a number (``"false"``, ``"true"``, ``1``) is not that promise.
+    Such a value is reported, never coerced; the value itself stays out of the line."""
+    if not isinstance(result.needs_confirmation, bool):
+        logger.warning("event=skill_result_invalid skill=%s field=needs_confirmation used=false",
+                       log_label(name))
+    return result.needs_confirmation is True
 
 
 class CortexDispatcher:
@@ -60,6 +73,18 @@ class CortexDispatcher:
     def _manifest(self, name: str):
         return self._registry.get(name)
 
+    def _registered(self, name: str) -> list[SkillManifest]:
+        """Every manifest that speaks for ``name``: the one the model is shown (registry) and the
+        one that RUNS (bus). ``register_all`` makes them one object. Where a caller registered them
+        apart, a skill writes, or must be confirmed, as soon as one of the two says so."""
+        found = (self._manifest(name), self._bus.get_manifest(name))
+        return [m for m in found if m is not None]
+
+    def _writes(self, name: str) -> bool:
+        """The kind of tool ``name`` is, for the policy question and for the result of a call. A
+        name the registry does not know is taken to write, run or not."""
+        return self._manifest(name) is None or any(m.mutating for m in self._registered(name))
+
     def tools_schema(self) -> list[dict]:
         schemas = []
         for name in self._names:
@@ -76,13 +101,15 @@ class CortexDispatcher:
         except SkillNotFoundError:
             # hallucinated / unknown tool name → recoverable, EGO self-corrects
             return ToolResult(output="", ok=False, error=f"unknown tool: {name}")
-        manifest = self._manifest(name)
-        mutating = bool(manifest.mutating) if manifest else False
+        mutating = self._writes(name)
         # Pure transport: the skill's promise travels, this layer decides nothing about it.
-        asks = bool(result.needs_confirmation)
+        asks = _asks(name, result)
         if result.ok:
-            return ToolResult(output=str(result.payload), ok=True, side_effect=mutating,
-                              needs_confirmation=asks)
+            # ``side_effect`` says what THIS call did. A skill that asked first promises that it
+            # committed nothing, so a tool that writes has not written yet; what it IS stays in
+            # ``is_mutating``. With no promise (:func:`_asks`) it counts as written.
+            return ToolResult(output=str(result.payload), ok=True,
+                              side_effect=mutating and not asks, needs_confirmation=asks)
         # A FAILED call reports no side effect. ``mutating`` is a property of the TOOL, read
         # from the manifest per NAME before anything ran, so copying it here would say "this
         # booking wrote something" about a booking the skill rejected. Nothing is lost: the
@@ -94,12 +121,10 @@ class CortexDispatcher:
 
     # ── ToolPolicyDispatcher ──────────────────────────────────────────────
     def is_mutating(self, name: str) -> bool:
-        m = self._manifest(name)
-        return bool(m.mutating) if m else True  # unknown → conservative (masked read-only)
+        return self._writes(name)       # unknown → conservative (masked read-only)
 
     def requires_confirmation(self, name: str) -> bool:
-        m = self._manifest(name)
-        return bool(m.destructive) if m else False
+        return any(m.destructive for m in self._registered(name))
 
 
 def build_dispatcher(

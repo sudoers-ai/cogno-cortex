@@ -1,7 +1,8 @@
 # Route A: PyPI Trusted Publishing (OIDC) — no tokens, no secrets.
 # One-time setup on pypi.org (project → Publishing): register this repo +
 # workflow file name `release.yml` + environment `pypi` as a trusted publisher.
-# Then a `vX.Y.Z` tag push builds sdist+wheel and publishes.
+# Then a `vX.Y.Z` tag push tests, builds sdist+wheel and publishes. Nothing is built, and so nothing
+# is published, unless the unit suite passes on the tagged commit and the tag is the version in it.
 name: release
 
 on:
@@ -24,7 +25,37 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: The tag is the version
+        # Before anything is installed. A run dispatched by hand on a branch stops here too.
+        run: |
+          declared=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+          if [ "$GITHUB_REF" != "refs/tags/v$declared" ]; then
+            echo "::error::pyproject.toml says $declared, and the ref is not the tag v$declared"
+            exit 1
+          fi
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          # The same chain ci.yml installs, bottom-up from this owner's repositories.
+          for lib in cogno-homeo cogno-synapse cogno-anima "cogno-engram[postgres]"; do
+            pip install "$lib @ git+https://github.com/$GITHUB_REPOSITORY_OWNER/${lib%%[*}.git"
+          done
+          pip install -e ".[dev,documents,web]"
+      - name: The package says the same version
+        run: |
+          python -c "import cogno_cortex, importlib.metadata as m; assert cogno_cortex.__version__ == m.version('cogno-cortex')"
+      - name: Unit tests
+        run: pytest tests/unit -q
+
   build:
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

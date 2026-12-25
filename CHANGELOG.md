@@ -35,6 +35,57 @@
   renders the same bytes on any machine. Every word on the page, the dates and the amounts are the
   host's (`PdfLabels`, with plain English defaults); amounts are integer cents (`format_cents`). `fpdf2`
   is imported when a document is rendered. Wiring: `docs/HOST_INTEGRATION.md` § 11.
+- **`ConsultRecord.best_cut`**: when `consult_documents` answers *nothing relevant*, the scores of the
+  best passage it cut (`BestCut`: the score, its meaning and words halves, and the threshold it missed),
+  so a host can record why nothing came back. Numbers only. The answers, the passages and their order
+  do not change. `docs/CONSULT_DOCUMENTS.md`.
+
+### Fixed
+
+- **A destructive skill is a skill that writes.** `SkillManifest` sets `mutating` with `destructive`,
+  on every assignment, and holds both as a `bool` of which only `False` itself is `False`. A skill
+  declared `destructive` and nothing else was classified as a read: its confirmed call was missing from
+  the turn's commit record.
+- **`discover()` reads `destructive` as it reads `mutating`.** `sim`, `on`, an empty value or a value
+  with a comment after it used to be read as "needs no confirmation", with nothing in the log. Any
+  value but `false` asks first now, and so does a key the parser does not read (indented, quoted,
+  written with `=`) or a second line that contradicts the first.
+- **`CortexDispatcher` reads the policy of the skill that RUNS too.** A skill registered in the bus and
+  not in the registry ran with `side_effect=False` and no confirmation, whatever its manifest said.
+- **Only `True` itself is a question.** `CortexDispatcher` took any truthy `needs_confirmation` for one,
+  so a skill that wrote and answered with the text `"false"` was off the commit record. A value that is
+  not a boolean is no promise now: the call is not a question, a skill that writes counts as having
+  written, and one `event=skill_result_invalid` names the field.
+- **One unreadable skill folder no longer stops the discovery, or hides what it declares.** A
+  `SKILL.md` that is not UTF-8 raised out of `discover()`; one whose frontmatter opens and never closes
+  loaded as a skill that declares nothing. Both are skipped now, with one `event=skill_load_failed`. A
+  byte-order mark or blank lines before the first `---` no longer hide the fields. A list where one
+  line of text goes (`name`, `description`, `version`, `provider`) is that field's default.
+- `event=skill_import_failed` carries the exception's class. It carried its text, which may quote the
+  file. A skill file that calls `sys.exit()` when imported is reported like any other that fails.
+- **A skill that only asked reports no write.** `CortexDispatcher.execute` copied the manifest's
+  `mutating` onto the result of every successful call, so a skill that returned
+  `needs_confirmation=True` (it ran, and committed nothing) came back with `side_effect=True`. It is
+  `False` now; `needs_confirmation`, the payload and `is_mutating` are what they were, and the
+  confirmed call reports its write as before.
+- **`discover()` reads an unclear `mutating` as a skill that writes.** Only the word `false` (any case)
+  declares a read-only skill. `on`, an empty value, a word in another language or a value with a comment
+  after it used to be read as `false`; so did `no` and `0`. A skill with no `mutating` line keeps the
+  manifest's default, `False`.
+- **An unreadable `priority` no longer stops the discovery.** It raised out of `discover()` and no skill
+  of the folder was loaded. That skill gets the default, and the others load.
+- A field that could not be read is logged as `event=skill_field_invalid`, with the field's name and
+  never its value.
+
+### Tests
+
+- The Postgres leg opens only a database named in `tests/pg_guard.py`, by its exact name, read from the
+  connection string with libpq's own parser (`tests/unit/test_pg_guard.py`, no connection). A refusal
+  quotes nothing of the string. The `dev` extra asks for `cogno-engram[postgres]`, which brings that
+  parser.
+- CI runs the integration FOLDER with the database, and `tests/unit/test_ci_runs_every_test_file.py`
+  holds it to that (`pyyaml` joins the `dev` extra). Every example is imported by a test.
+- A release runs the unit suite and checks that the tag is the version before it builds anything.
 
 ### Added (off by default)
 

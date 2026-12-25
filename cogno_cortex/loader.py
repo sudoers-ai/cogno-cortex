@@ -8,7 +8,19 @@ a ``BaseTool`` subclass. ``discover`` scans a root for such directories and retu
 registry + bus. The XDG/builtins hardcoded paths of the parent are dropped — the
 host passes the directories it wants.
 
-Frontmatter parsing mirrors cogno-persona's loader (simple ``key: value`` + ``- list``).
+Frontmatter parsing mirrors cogno-persona's loader (simple ``key: value`` + ``- list``). It has no
+comments after a value: what follows it on its line is part of the value.
+
+A value that cannot be read costs its own skill that one field, never the others their discovery,
+and never in the permissive direction: ``mutating`` and ``destructive`` are ``False`` for the word
+``false`` alone, and any other value is a skill that writes, or one that must be confirmed first
+(and therefore writes: :class:`~cogno_cortex.types.SkillManifest`); an unreadable ``priority`` is
+the manifest's default. Each is said in a WARNING (``event=skill_field_invalid``) that names the
+field and never its value.
+
+A folder that cannot be read at all (an encoding that is not UTF-8, a frontmatter that opens and
+never closes, a refused file) is not a skill with every default: ``discover`` reports it
+(``event=skill_load_failed``) and loads the others.
 """
 
 from __future__ import annotations
@@ -27,12 +39,22 @@ from cogno_cortex.types import SkillManifest
 
 logger = logging.getLogger(__name__)
 
-_FRONTMATTER_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*\n?(.*)\Z", re.DOTALL)
+#: The first ``---`` and the blank lines after it, all of them (the lookahead leaves one way to match).
+_OPENING = r"\A[\s\ufeff]*---\s*\n(?![^\S\n]*\n)"
+_OPENING_RE = re.compile(_OPENING)
+_FRONTMATTER_RE = re.compile(_OPENING + r"(.*?\n|)---\s*\n?(.*)\Z", re.DOTALL)
 _BOOL_TRUE = {"true", "yes", "1"}
+#: A line that gives a field a value, however its key is written: indented, quoted, in capitals, with
+#: ``=``, or with no value at all (``-`` before a lone word is an item of a list, not a field). A
+#: line that starts with ``#`` gives nothing.
+_DECLARES_RE = re.compile(r"(?:[^\w#]*(\w+)\W*?[:=](.*)|[^\w#-]*(\w+)\W*$)")
+_PRIORITY_RE = re.compile(r"[+-]?[0-9]{1,9}")
+_PLAIN_NAME_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
 
 def parse_frontmatter(text: str) -> tuple[dict, str]:
-    """Split ``---``-delimited frontmatter from the body. Returns ``(meta, body)``."""
+    """Split ``---``-delimited frontmatter from the body. Returns ``(meta, body)``. A byte-order mark
+    or blank lines before the first ``---`` hide nothing."""
     m = _FRONTMATTER_RE.match(text)
     if not m:
         return {}, text
@@ -57,6 +79,12 @@ def parse_frontmatter(text: str) -> tuple[dict, str]:
     return meta, body.strip()
 
 
+def log_label(name: str) -> str:
+    """A name as a log line may carry it: itself when it is a plain identifier, ``-`` otherwise, so
+    that it can hold neither a sentence nor a second line."""
+    return name if _PLAIN_NAME_RE.fullmatch(name) else "-"
+
+
 def _find_tool_class(skill_dir: Path) -> Optional[Type[BaseTool]]:
     """Import the .py files in ``skill_dir`` and return the first ``BaseTool`` subclass."""
     for py in sorted(skill_dir.glob("*.py")):
@@ -68,8 +96,9 @@ def _find_tool_class(skill_dir: Path) -> Optional[Type[BaseTool]]:
         module = importlib.util.module_from_spec(spec)
         try:
             spec.loader.exec_module(module)
-        except Exception as exc:  # noqa: BLE001 — a broken skill file must not crash discovery
-            logger.warning("event=skill_import_failed file=%s error=%s", py.name, exc)
+        except (Exception, SystemExit) as exc:  # noqa: BLE001 — a broken file must not end discovery
+            logger.warning("event=skill_import_failed file=%s error=%s", log_label(py.name),
+                           type(exc).__name__)
             continue
         for _, obj in inspect.getmembers(module, inspect.isclass):
             if issubclass(obj, BaseTool) and obj.__module__ == module.__name__:
@@ -77,13 +106,74 @@ def _find_tool_class(skill_dir: Path) -> Optional[Type[BaseTool]]:
     return None
 
 
+def _invalid_field(skill_dir: Path, name: str, used: str) -> None:
+    """Say that a field of one skill was not used as written: which skill, which field, what
+    stands in its place. The value is the file's text and stays out."""
+    logger.warning("event=skill_field_invalid skill=%s field=%s used=%s",
+                   log_label(skill_dir.name), name, used)
+
+
+def _declared_flag(frontmatter: str, name: str, skill_dir: Path) -> Optional[bool]:
+    """``mutating`` or ``destructive`` as the file states it; ``None`` when it states nothing.
+
+    ONE reader for both, because ``False`` is the permissive answer of both (the tool stays on the
+    table while writes are masked; the tool runs without asking). Only the word ``false`` gives it,
+    and only when every line that gives the field a value says so: a key the simple parser does not
+    see, or a second line that says otherwise, is not a field left out."""
+    lines = [m for m in map(_DECLARES_RE.match, frontmatter.splitlines())
+             if m and (m.group(1) or m.group(3)).lower() == name]
+    values = [(m.group(2) or "").strip().strip("'\"").lower() for m in lines]
+    if not values:
+        return None
+    if all(value == "false" for value in values):
+        return False
+    if not all(value in _BOOL_TRUE for value in values):
+        _invalid_field(skill_dir, name, "true")
+    return True
+
+
+def _declared_priority(meta: dict, skill_dir: Path) -> int:
+    """The ranking tie-breaker: a whole number in plain digits, or the manifest's default."""
+    if "priority" not in meta:
+        return SkillManifest.priority
+    value = str(meta["priority"])
+    if _PRIORITY_RE.fullmatch(value):
+        return int(value)
+    _invalid_field(skill_dir, "priority", str(SkillManifest.priority))
+    return SkillManifest.priority
+
+
+def _declared_text(meta: dict, key: str, default: str, skill_dir: Path) -> str:
+    """A field that is one line of text: what the file wrote, or ``default`` for a blank or a list."""
+    value = meta.get(key)
+    if isinstance(value, str) and value:
+        return value
+    if value:
+        _invalid_field(skill_dir, key, "default")
+    return default
+
+
 def load_skill_dir(skill_dir: Path) -> Optional[SkillManifest]:
-    """Build a ``SkillManifest`` from one skill directory (needs a ``SKILL.md``)."""
+    """Build a ``SkillManifest`` from one skill directory (needs a ``SKILL.md``).
+
+    Raises what reading the file raises, and ``ValueError`` when it is not text or its frontmatter
+    opens and never closes: taken as "no frontmatter" it would lose every field, the ones that say
+    the skill writes included. :func:`discover` turns either into one skipped folder."""
     md = skill_dir / "SKILL.md"
     if not md.exists():
         return None
-    meta, body = parse_frontmatter(md.read_text(encoding="utf-8"))
-    name = meta.get("name") or skill_dir.name
+    text = md.read_text(encoding="utf-8-sig")
+    if "\0" in text:
+        raise ValueError("SKILL.md is not UTF-8 text")
+    block = _FRONTMATTER_RE.match(text)
+    if block is None and _OPENING_RE.match(text):
+        raise ValueError("the frontmatter of SKILL.md opens and never closes")
+    frontmatter = block.group(1) if block else ""
+    destructive = _declared_flag(frontmatter, "destructive", skill_dir)
+    mutating = _declared_flag(frontmatter, "mutating", skill_dir)
+    if destructive and mutating is False:
+        _invalid_field(skill_dir, "mutating", "true")     # the manifest's rule, said out loud
+    meta, body = parse_frontmatter(text)
     tool_class = _find_tool_class(skill_dir)
     raw_tags = meta.get("tags", [])
     if isinstance(raw_tags, list):
@@ -91,14 +181,16 @@ def load_skill_dir(skill_dir: Path) -> Optional[SkillManifest]:
     else:
         tags = [t.strip() for t in str(raw_tags).split(",") if t.strip()]
     return SkillManifest(
-        name=name,
-        description=meta.get("description", ""),
+        name=_declared_text(meta, "name", skill_dir.name, skill_dir),
+        description=_declared_text(meta, "description", SkillManifest.description,
+                                   skill_dir),
         tags=tags,
-        version=meta.get("version", "0.1.0"),
-        provider_type=meta.get("provider", "local"),
-        priority=int(meta.get("priority", 5)),
-        mutating=str(meta.get("mutating", "false")).lower() in _BOOL_TRUE,
-        destructive=str(meta.get("destructive", "false")).lower() in _BOOL_TRUE,
+        version=_declared_text(meta, "version", SkillManifest.version, skill_dir),
+        provider_type=_declared_text(meta, "provider", SkillManifest.provider_type,
+                                     skill_dir),
+        priority=_declared_priority(meta, skill_dir),
+        mutating=SkillManifest.mutating if mutating is None else mutating,
+        destructive=SkillManifest.destructive if destructive is None else destructive,
         tool_class=tool_class,
         skill_instructions=body,
         metadata={"source_dir": str(skill_dir)},
@@ -106,16 +198,23 @@ def load_skill_dir(skill_dir: Path) -> Optional[SkillManifest]:
 
 
 def discover(root: Path | str) -> list[SkillManifest]:
-    """Discover all skills under ``root`` (each immediate subdir with a ``SKILL.md``)."""
+    """Discover all skills under ``root`` (each immediate subdir with a ``SKILL.md``).
+
+    A folder that cannot be read costs itself alone: one WARNING with the kind of failure (never
+    its text, which may quote the file), and the others load."""
     root = Path(root)
     manifests: list[SkillManifest] = []
     if not root.is_dir():
         return manifests
     for child in sorted(root.iterdir()):
-        if child.is_dir():
-            man = load_skill_dir(child)
-            if man is not None:
-                manifests.append(man)
+        try:
+            man = load_skill_dir(child) if child.is_dir() else None
+        except Exception as exc:  # noqa: BLE001 — one unreadable folder is not the end of the others
+            logger.warning("event=skill_load_failed skill=%s error=%s", log_label(child.name),
+                           type(exc).__name__)
+            continue
+        if man is not None:
+            manifests.append(man)
     return manifests
 
 

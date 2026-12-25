@@ -41,13 +41,39 @@ Build the dispatcher per turn (cheap) so `names`/`metadata` reflect the current 
 - `tools_schema()` = the chosen manifests as OpenAI tool defs (a manifest with no
   `parameters` falls back to a `{query: string}` schema).
 - `execute(name, args)`: runs the skill via the bus; `SkillResult.ok` →
-  `ToolResult(ok=True, output=str(payload), side_effect=manifest.mutating)`; a skill
+  `ToolResult(ok=True, output=str(payload), side_effect=manifest.mutating)`; a skill that
+  returns `needs_confirmation=True` ran and committed nothing, so its result carries that flag
+  and `side_effect=False` whatever the manifest says; a skill
   returning `status="error"` → recoverable `ToolResult(ok=False)`; an unknown name →
   recoverable `ToolResult(ok=False, error="unknown tool: …")` so the EGO self-corrects.
+- **only `True` itself is a question.** `SkillResult.needs_confirmation` is a promise that nothing
+  was committed, so text or a number there (`"false"`, `"true"`, `1`, `None`) is never coerced. It
+  is one `event=skill_result_invalid` in the log, and each reader gets the safe answer:
+
+  | who reads | what it gets for a value that is not a `bool` |
+  |---|---|
+  | the commit record (`side_effect`) | the call counts as a write that happened, when the skill writes |
+  | the confirmation hold (`needs_confirmation`) | not a question: the payload is an ordinary result |
+  | a call that failed (`ok=False`) | still a failure: no write, no question |
+
+  A provider that builds a `SkillResult` from JSON converts the field itself. Code that reads a
+  `SkillResult` straight from the bus compares it with `is True`: the text `"false"` is truthy.
 - a skill that **raises** propagates (a bug/infra fault is not silently swallowed).
 - policy: `is_mutating` / `requires_confirmation` read the manifest flags, so the
   EGO read-only mask and confirmation gate apply to skills (an unknown name is
-  treated conservatively: assumed mutating, no confirmation).
+  treated conservatively: assumed mutating, no confirmation). Registry and bus are read
+  together: registered apart, a skill writes, or must be confirmed, when either says so.
+- **the two flags, one rule.** On a `SkillManifest`, `mutating` and `destructive` hold a `bool`
+  and only `False` itself is `False` (`None`, `0` or a word is not). A destructive skill always
+  has `mutating=True`: it is masked in read-only turns, and its confirmed call is on the turn's
+  commit record, so a turn that fails afterwards is not one that "wrote nothing".
+- `discover()` reads both the same way: `false` (any case), or no line at all, is the harmless
+  answer; `no`, `off`, an empty value, a value with a comment after it, or a key written in a
+  way the parser does not read (indented, quoted, with `=`) is not. An unreadable `priority`
+  becomes the default. Each is one `event=skill_field_invalid` in the log, and the other skills
+  load as usual.
+- a folder whose `SKILL.md` cannot be read (not UTF-8, a frontmatter that never closes) is
+  skipped with one `event=skill_load_failed`, and the others load. `load_skill_dir` raises.
 
 ## 4. Custom providers (shell / http / remote)
 

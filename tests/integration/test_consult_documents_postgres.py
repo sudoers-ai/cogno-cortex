@@ -4,8 +4,9 @@ pgvector's cosine), the ``portuguese`` stemmer with ``unaccent`` (a question typ
 accents must find the passage that has them), and the profile/owner filter as SQL.
 
 **Where it runs.** Only against a database named in ``CORTEX_TEST_PG_DSN`` — never an ambient
-DSN, never a default server — and only when that database's NAME says ``test``: this module
-DROPs and recreates the ``kb_*`` tables. A DSN that names anything else FAILS the run instead of
+DSN, never a default server — and only when the database that DSN OPENS is one of
+``tests/pg_guard.py``'s, by its exact name: this module DROPs and recreates the ``kb_*`` tables. A
+DSN that opens anything else FAILS the run instead of
 skipping it, because a skip would hide that somebody aimed a destructive suite at a real
 database. No DSN → skip (the CI job ``integration-postgres`` sets it). No model, no GPU: the
 embedder is a deterministic double.
@@ -15,7 +16,6 @@ from __future__ import annotations
 
 import hashlib
 import os
-from urllib.parse import urlsplit
 from uuid import uuid4
 
 import pytest
@@ -39,6 +39,8 @@ from cogno_cortex.skills.consult_documents import (
     DocumentsAccess,
     offer_consult_documents,
 )
+
+from tests.pg_guard import refusal
 
 DIM = 8
 MODEL_A = embed_model_label("stub:alpha", DIM)
@@ -73,9 +75,9 @@ class _Embedder:
 async def pg():
     if not DSN:
         pytest.skip("CORTEX_TEST_PG_DSN is not set — the in-memory unit suite ran instead")
-    name = urlsplit(DSN).path.lstrip("/").lower()
-    if "test" not in name:
-        pytest.fail(f"refusing to DROP kb_* tables in database {name!r}: its name must say 'test'")
+    refused = refusal(DSN)
+    if refused:
+        pytest.fail(f"refusing to DROP kb_* tables: {refused}")
     psycopg = pytest.importorskip("psycopg")
     from cogno_engram.adapters.postgres import PostgresDocumentStore, ensure_documents_schema
     try:

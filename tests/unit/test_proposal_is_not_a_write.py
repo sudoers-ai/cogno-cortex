@@ -35,6 +35,9 @@ class _Cancel(BaseTool):
 
     async def run(self, context):
         context.metadata["ran"].append(True)
+        if context.metadata["fails"]:
+            return SkillResult(skill_name=self.name, payload="The slot is gone.", status="error",
+                               needs_confirmation=context.metadata["flag"])
         if context.metadata["confirmed"]:
             return SkillResult(skill_name=self.name, payload="Cancelled.",
                                needs_confirmation=context.metadata.get("flag", False))
@@ -42,9 +45,9 @@ class _Cancel(BaseTool):
                            needs_confirmation=True)
 
 
-def _skills(*, confirmed, ran=None, flag=False, **policy):
+def _skills(*, confirmed, ran=None, flag=False, fails=False, **policy):
     manifest = SkillManifest(name=_TOOL, tool_class=_Cancel, **(policy or {"mutating": True}))
-    return build_dispatcher([manifest], metadata={"confirmed": confirmed, "flag": flag,
+    return build_dispatcher([manifest], metadata={"confirmed": confirmed, "flag": flag, "fails": fails,
                                                   "ran": [] if ran is None else ran})
 
 
@@ -118,6 +121,24 @@ async def test_text_in_the_question_field_does_not_let_the_write_run_twice():
         await IdempotentDispatcher(_skills(confirmed=True, ran=ran, flag="false"), store,
                                    scope="tenant:contact", rules={_TOOL: 600}).execute(_TOOL, {})
     assert len(ran) == 1
+
+
+@pytest.mark.parametrize("flag", _NOT_A_PROMISE, ids=repr)
+async def test_a_call_that_failed_with_text_there_is_a_failure_and_no_question(flag, caplog):
+    """``"true"`` is truthy on this branch too. Taken for a question, a booking that was refused would
+    be held for a yes. It wrote nothing, so the same call may reach the skill again."""
+    sink, store, ran = new_sink(), InMemoryIdempotencyStore(), []
+    skills = CommitRecordingDispatcher(
+        IdempotentDispatcher(_skills(confirmed=True, ran=ran, flag=flag, fails=True), store,
+                             scope="tenant:contact", rules={_TOOL: 600}), sink)
+    with caplog.at_level(logging.DEBUG, logger="cogno_cortex.dispatcher"):
+        results = [await skills.execute(_TOOL, {}) for _ in range(2)]
+    for result in results:
+        assert (result.ok, result.error) == (False, "The slot is gone.")
+        assert result.needs_confirmation is False and result.side_effect is False
+    assert len(ran) == 2 and committed(sink) is False
+    assert [r.getMessage() for r in caplog.records] == 2 * [
+        f"event=skill_result_invalid skill={_TOOL} field=needs_confirmation used=false"]
 
 
 @pytest.mark.parametrize("flag", [True, False])

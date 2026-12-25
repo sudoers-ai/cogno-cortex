@@ -221,6 +221,17 @@ def test_only_false_declares_a_skill_that_needs_no_confirmation(tmp_path, line):
     assert man.destructive is False and man.mutating is False
 
 
+@pytest.mark.parametrize("before", [(), ("tags:", "  - erase")], ids=["after the name", "after a tag"])
+@pytest.mark.parametrize("value, says", [("true", True), ("false", False)])
+def test_a_flag_written_as_an_item_of_a_list_is_read(tmp_path, caplog, before, value, says):
+    """``- destructive: true``: the dash is a slip, the line gives the field all the same, and there is
+    nothing to report. ``- destructive`` alone is a tag."""
+    skill = _write_skill(tmp_path, "s", *before, f"- destructive: {value}")
+    with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
+        man = load_skill_dir(skill)
+    assert (man.destructive, man.mutating) == (says, says) and caplog.records == []
+
+
 #: How the line of a flag may be written, and whether it says ``false``. ``None`` is no line at all.
 _LINES = {
     None: True, "{}: false": True, "{}: 'False'": True, "{} :  FALSE ": True, "  {}: false": True,

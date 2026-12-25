@@ -599,15 +599,19 @@ def test_a_folder_that_gives_no_name_answers_by_its_folder(tmp_path, caplog):
     assert [r.getMessage() for r in caplog.records] == [_repeated_line("greet", 3)]
 
 
-def test_two_roots_in_one_list_repeat_a_name_too(tmp_path, caplog):
-    for root, lines in (("one", _DELETES), ("two", _HARMLESS)):
+@pytest.mark.parametrize("policies", [(_DELETES, _HARMLESS), (_HARMLESS, _DELETES)],
+                         ids=["the harmless one last", "the harmless one first"])
+def test_in_two_roots_of_one_list_the_first_stays(tmp_path, caplog, policies):
+    """A third party's folder cannot take the name of the host's skill, nor make it disappear."""
+    for root, lines in zip(("one", "two"), policies):
         (tmp_path / root).mkdir()
         _named(tmp_path / root, "erase", "erase_slot", *lines)
     _named(tmp_path / "one", "other", "other", *_HARMLESS)
     found = discover(tmp_path / "one") + discover(tmp_path / "two")
     with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
         tools = build_dispatcher(found)
-    assert [s["function"]["name"] for s in tools.tools_schema()] == ["other"]
+    assert [s["function"]["name"] for s in tools.tools_schema()] == ["erase_slot", "other"]
+    assert tools.requires_confirmation("erase_slot") is (policies[0] == _DELETES)
     assert [r.getMessage() for r in caplog.records] == [_repeated_line("erase_slot", 2)]
 
 
@@ -622,24 +626,22 @@ _POLICIES = {"reads": {}, "writes": {"mutating": True}, "deletes": {"destructive
 
 
 @pytest.mark.parametrize("held, new", list(product(_POLICIES, _POLICIES)), ids=str)
-@pytest.mark.parametrize("sources, tie", [((None, None), True), (("x/a", "x/a"), True),
-                                          (("x/a", "y/a"), False), ((None, "x/a"), False),
-                                          (("x/a", None), False)],
+@pytest.mark.parametrize("sources", [(None, None), ("x/a", "x/a"), ("x/a", "y/a"), (None, "x/a"),
+                                     ("x/a", None)],
                          ids=["code twice", "one folder twice", "two folders", "code then folder",
                               "folder then code"])
-def test_a_later_registration_never_loosens_another_skill(caplog, held, new, sources, tie):
-    """Between two calls. The same folder read again is the same skill, with whatever it says now. Any
-    other pair: the stricter one holds the name, and between equals a stranger does not take it."""
+@pytest.mark.parametrize("calls", [1, 2], ids=["one list", "two calls"])
+def test_a_later_registration_never_takes_the_name_of_another_skill(caplog, held, new, sources, calls):
+    """The first stays, and a later one is refused aloud, the stricter one too: strictness is no title
+    to a name. The same folder read again is the same skill, with whatever it says now."""
     registry, bus = SkillRegistry(), SkillBus()
     old_man, new_man = (
         SkillManifest(name="erase_slot", metadata={"source_dir": source} if source else {}, **policy)
         for source, policy in zip(sources, (_POLICIES[held], _POLICIES[new])))
-    register_all([old_man], registry, bus)
     with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
-        register_all([new_man], registry, bus)
-    order = list(_POLICIES)
-    replaced = (sources == ("x/a", "x/a") or order.index(new) > order.index(held)
-                or (tie and new == held))
+        for batch in ([[old_man, new_man]] if calls == 1 else [[old_man], [new_man]]):
+            register_all(batch, registry, bus)
+    replaced = sources == ("x/a", "x/a")
     winner = new_man if replaced else old_man
     assert registry.manifests == [winner] and registry.get("erase_slot") is winner
     assert bus.get_manifest("erase_slot") is winner
@@ -653,4 +655,14 @@ def test_another_spelling_of_a_registered_name_does_not_stand_beside_it(caplog):
     with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
         register_all([SkillManifest(name="Erase_Slot ", destructive=True)], registry, bus)
     assert registry.skill_names() == ["erase_slot"] and bus.get_manifest("Erase_Slot ") is None
+    assert [r.getMessage() for r in caplog.records] == [_repeated_line("erase_slot", 2)]
+
+
+def test_a_name_held_by_the_bus_alone_is_held(caplog):
+    registry, bus = SkillRegistry(), SkillBus()
+    held = SkillManifest(name="erase_slot", destructive=True)
+    bus.register_manifest(held)
+    with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
+        register_all([SkillManifest(name="erase_slot")], registry, bus)
+    assert bus.get_manifest("erase_slot") is held and registry.manifests == []
     assert [r.getMessage() for r in caplog.records] == [_repeated_line("erase_slot", 2)]

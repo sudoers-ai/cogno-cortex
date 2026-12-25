@@ -30,9 +30,11 @@ its tool does: no frontmatter, an empty one, a name and a description, or a word
 two; so that skill writes and must be confirmed first (``event=skill_undeclared``). Between the two, a
 flag left out is ``False``.
 
-A name speaks for ONE skill. Two skills of one name, in one folder or in one list, are both refused
-(``event=skill_name_repeated``): the model, the policy question and a provider that runs a skill by its
-name know nothing but the name, so the harmless declaration of one would answer for the other.
+A name speaks for ONE skill: the model, the policy question and a provider that runs a skill by its
+name know nothing but the name, so the harmless declaration of one would answer for the other. Folders
+of one root that share a name are all refused by ``discover``, for nothing says which is right. In
+``register_all`` the order is the host's, and THE FIRST STAYS: a later skill never takes its name, nor
+costs it its place. Each refusal is one ``event=skill_name_repeated``.
 """
 
 from __future__ import annotations
@@ -302,34 +304,24 @@ def _name_repeated(name: str, count: int) -> None:
 
 
 def _one_per_name(manifests: list[SkillManifest]) -> list[SkillManifest]:
-    """The manifests whose name is theirs alone, in the order they came (one object listed twice is
-    one skill). Those that share a name are ALL refused: keeping the first, or the last, would let the
-    order of the folders choose which declaration is believed."""
+    """The manifests whose name is theirs alone, in the order they came. Those that share
+    a name are ALL refused: keeping the first, or the last, would let the order of the folders choose
+    which declaration is believed."""
     by_name: dict[str, list[SkillManifest]] = {}
     for man in manifests:
-        group = by_name.setdefault(_spoken(man.name), [])
-        if not any(man is other for other in group):
-            group.append(man)
+        by_name.setdefault(_spoken(man.name), []).append(man)
     for group in by_name.values():
         if len(group) > 1:
             _name_repeated(group[0].name, len(group))
     return [group[0] for group in by_name.values() if len(group) == 1]
 
 
-def _takes_over(new: SkillManifest, held: SkillManifest) -> bool:
-    """May ``new`` replace the skill registered under its name? Yes when it is that skill again: the
-    same folder read again, or a manifest built in code and no more permissive than before. Another
-    skill takes the name only by being the stricter of the two, and spelled alike: under another
-    spelling it would not replace, it would stand beside it."""
-    if new is held:
-        return True
-    if new.name != held.name:
-        return False
-    source, held_source = new.metadata.get("source_dir"), held.metadata.get("source_dir")
-    if source and source == held_source:
-        return True
-    policy, held_policy = (new.destructive, new.mutating), (held.destructive, held.mutating)
-    return policy >= held_policy if source == held_source else policy > held_policy
+def _same_skill(new: SkillManifest, held: SkillManifest) -> bool:
+    """Is ``new`` the registered skill again: the same object, or the same folder read again? Under
+    another spelling of the name it would not replace ``held``, it would stand beside it."""
+    source = new.metadata.get("source_dir")
+    return new is held or (new.name == held.name and bool(source)
+                           and source == held.metadata.get("source_dir"))
 
 
 def discover(root: Path | str) -> list[SkillManifest]:
@@ -359,13 +351,13 @@ def register_all(
 ) -> None:
     """Register every manifest in both the registry (ranking) and the bus (dispatch).
 
-    Manifests of ``manifests`` that share a name are all refused, as in :func:`discover` (two roots
-    joined in one list repeat a name too). One whose name was registered before replaces it only when
-    it is the same skill again, or the stricter of the two; otherwise it is refused, and the one that
-    was there stays. Each refusal is one ``event=skill_name_repeated``."""
-    for man in _one_per_name(manifests):
+    The first skill of a name stays, in one list or between two calls: a later one of that name is
+    refused, the stricter of the two included, with one ``event=skill_name_repeated``. So a host lists
+    its own skills before anybody else's. The same folder read again is the same skill, and replaces
+    itself with what the file says now."""
+    for man in manifests:
         there = [*registry.manifests, bus.get_manifest(man.name)]
-        if not all(_takes_over(man, held) for held in there
+        if not all(_same_skill(man, held) for held in there
                    if held is not None and _spoken(held.name) == _spoken(man.name)):
             _name_repeated(man.name, 2)
             continue

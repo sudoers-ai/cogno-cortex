@@ -52,12 +52,13 @@
   `read_only: false`): it loaded as harmless, and loads now with both `True` and one
   `event=skill_undeclared`. **A skill that only reads has to say `mutating: false`.** With one of the two
   given, the other keeps its default, `False`.
-- **Two skills of one name are both refused**, with one `event=skill_name_repeated` (the name's digest
-  and the count). The last one used to win in silence, its harmless declaration included. It holds for
-  the folders `discover()` reads and for the list `register_all` or `build_dispatcher` gets; capitals,
-  spaces around the name and characters that do not show make no difference. Between two calls of
-  `register_all`, another skill takes a name that is held only when it is the stricter of the two; the
-  same folder, or a manifest built in code that is no more permissive, still replaces itself.
+- **A name speaks for one skill.** The last skill of a name used to win in silence, its harmless
+  declaration included. `discover()` refuses every folder of a root that shares a name. In
+  `register_all` and `build_dispatcher` **the first skill of a name stays** and a later one is refused,
+  in one list or between two calls, the stricter one included: list your own skills before anybody
+  else's. The same folder read again still replaces itself; a manifest built in code does not. Each
+  refusal is one `event=skill_name_repeated` (the name's digest and the count). Capitals, spaces around
+  the name and characters that do not show make no difference.
 - **A flag that seems to be given is not a flag left out.** `destructve: true` (one slip of the
   keyboard), `name: x, destructive: true`, `destructive true`, `is_destructive: true`, or a
   `destructive: true` under a header closed too early: the flag is `True`, with the

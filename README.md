@@ -57,8 +57,8 @@ cannot be read, refuses the folder, and a file that gives neither `mutating` nor
 skill that writes and is confirmed first: a skill that only reads says `mutating: false`. Any other
 value is a skill that writes. `destructive` is read the same way: any value but `false` is a skill to
 be confirmed first, and a destructive skill always writes. With one of the two given, the other is
-`false`. Two skills of one
-name are both refused.
+`false`. Two folders of
+one name are both refused; in `register_all` the first skill of a name stays.
 
 ## Wire it to the EGO
 

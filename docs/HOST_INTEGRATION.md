@@ -94,14 +94,14 @@ Build the dispatcher per turn (cheap) so `names`/`metadata` reflect the current 
   and must be confirmed first, with one `event=skill_undeclared`. One of the two is enough to declare
   (`mutating: false` is a read-only skill), and what the two flags say stands beside any other word:
   `destructive: false` with `policy: destructive` needs no confirmation.
-- **a name speaks for one skill.** Folders that share a `name` are ALL refused by `discover()`, and so
-  are manifests that share one in the list `register_all` or `build_dispatcher` gets (two roots joined,
-  two manifests built in code). Capitals, spaces around it and characters that do not show make no
-  difference. Neither is kept because the policy question, and a provider that runs a skill by its
-  name, know nothing but the name. Between two calls of `register_all`, the same folder read again
-  replaces itself, and so does a manifest built in code that is no more permissive than before; any
-  other skill takes a name that is held only when it is the stricter of the two. Each refusal is one
-  `event=skill_name_repeated`. `SkillRegistry.register` and `SkillBus.register_manifest` still replace.
+- **a name speaks for one skill.** The policy question, and a provider that runs a skill by its name,
+  know nothing but the name. Folders of one root that share a `name` are ALL refused by `discover()`:
+  nothing says which is right. In `register_all` and `build_dispatcher` **the first one stays**, and a
+  later one of that name is refused, in one list (two roots joined, manifests built in code) or between
+  two calls, the stricter one included. So list your own skills FIRST and a third party's after them.
+  The same folder read again replaces itself with what the file says now; to replace a manifest built in
+  code, register it in a new registry and bus. Capitals, spaces around a name and characters that do not
+  show make no difference. Each refusal is one `event=skill_name_repeated`. `SkillRegistry.register` and `SkillBus.register_manifest` still replace.
 - to list the folders of an application that this refuses, or reads as undeclared, before it is
   deployed: run `register_all(manifests, SkillRegistry(), SkillBus())` over the list it registers (for
   skills on disk, `discover(root)` of every root, joined) with the `cogno_cortex` logger at WARNING,

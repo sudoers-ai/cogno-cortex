@@ -21,6 +21,20 @@
   `QuotaSearchProvider` in front of the provider, and `probe_brave_key` to check a key when it is
   saved. A store that fails never refuses a search: the call is counted in memory and told to
   `on_store_unavailable`. `web_search` itself is unchanged and still takes any provider.
+- **`cogno_cortex.skills.doc_catalog`** (no extra, and no skill: no tool and no manifest): a closed
+  catalog of the markdown topics of a folder the host gives (`KnowledgeCatalog`), the port that ranks
+  them for a question (`KnowledgeIndex`) with a deterministic one ready (`LexicalIndex`), and the list
+  of topics a model reads (`format_topic_list`). The folder, the text fold and the tokenizer are
+  parameters, and an empty folder argument is a `ValueError`, never the current directory. A topic is
+  found by a key and never by a path; nothing is logged; the list passes `sanitize_untrusted` with the
+  turn's tool names, each line and then all of them, so a file cannot take another topic out of it.
+  Wiring: `docs/HOST_INTEGRATION.md` § 10.
+- **`cogno_cortex.skills.pdf_docs`** (new extra `pdf`, for `fpdf2`; no tool and no manifest): a
+  statement of amounts and an agenda as PDF bytes (`render_statement`, `render_agenda`). Pure: the
+  date the document was generated is a parameter and must carry its time zone, so the same data
+  renders the same bytes on any machine. Every word on the page, the dates and the amounts are the
+  host's (`PdfLabels`, with plain English defaults); amounts are integer cents (`format_cents`). `fpdf2`
+  is imported when a document is rendered. Wiring: `docs/HOST_INTEGRATION.md` § 11.
 
 ### Added (off by default)
 

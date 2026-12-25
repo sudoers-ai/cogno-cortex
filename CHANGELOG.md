@@ -52,6 +52,12 @@
 - A field that could not be read is logged as `event=skill_field_invalid`, with the field's name and
   never its value.
 
+### Tests
+
+- The Postgres leg opens only a database named in `tests/pg_guard.py`, by its exact name, read from the
+  connection string with libpq's own parser (`tests/unit/test_pg_guard.py`, no connection). The `dev`
+  extra asks for `cogno-engram[postgres]`, which brings that parser.
+
 ### Added (off by default)
 
 - **`DocumentsAccess.candidates` and `shown`** — `consult_documents` can choose the passages it

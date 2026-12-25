@@ -67,7 +67,7 @@ jobs:
         image: pgvector/pgvector:pg16
         env:
           POSTGRES_PASSWORD: postgres
-          # The test refuses any database whose name does not say "test" (it DROPs kb_* tables).
+          # The test refuses any database not named in tests/pg_guard.py (it DROPs kb_* tables).
           POSTGRES_DB: cortex_test
         ports:
           - 5432:5432

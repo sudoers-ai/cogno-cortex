@@ -76,8 +76,8 @@
 ### Tests
 
 - The Postgres leg opens only a database named in `tests/pg_guard.py`, by its exact name, read from the
-  connection string with libpq's own parser (`tests/unit/test_pg_guard.py`, no connection). The `dev`
-  extra asks for `cogno-engram[postgres]`, which brings that parser.
+  connection string with libpq's own parser (`tests/unit/test_pg_guard.py`, no connection). A refusal
+  quotes nothing of the string. The `dev` extra asks for `cogno-engram[postgres]`, which brings that parser.
 
 ### Added (off by default)
 

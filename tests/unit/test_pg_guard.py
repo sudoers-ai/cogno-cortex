@@ -23,19 +23,33 @@ def test_a_test_database_is_accepted_however_it_is_written(dsn):
     assert refusal(dsn) is None
 
 
-@pytest.mark.parametrize("dsn, opened", [
-    (f"{_USER}/cortex_test?dbname=app", "app"),
-    (f"{_USER}/cortex_test?sslmode=disable&dbname=app", "app"),
-    (f"{_USER}/cortex_test?dbname=cortex_test&dbname=app", "app"),
-    (f"{_USER}/cortex_test?%64bname=app", "app"),
-    ("host=nowhere dbname=cortex_test dbname=app", "app"),
-    ("dbname=app application_name=/cortex_test", "app"),
+_ANOTHER = "the DSN opens a database that is not one of ['cortex_test']"
+
+
+@pytest.mark.parametrize("dsn", [
+    f"{_USER}/cortex_test?dbname=app",
+    f"{_USER}/cortex_test?sslmode=disable&dbname=app",
+    f"{_USER}/cortex_test?dbname=cortex_test&dbname=app",
+    f"{_USER}/cortex_test?%64bname=app",
+    "host=nowhere dbname=cortex_test dbname=app",
+    "dbname=app application_name=/cortex_test",
 ], ids=["parameter over path", "after another option", "the last parameter", "escaped keyword",
         "the last keyword", "a path in another keyword"])
-def test_the_database_that_would_be_OPENED_is_the_one_that_counts(dsn, opened):
+def test_the_database_that_would_be_OPENED_is_the_one_that_counts(dsn):
     """Every string here has the allowed name in it, and libpq opens another database."""
     assert "cortex_test" in dsn
-    assert refusal(dsn) == f"database {opened!r} is not one of ['cortex_test']"
+    assert refusal(dsn) == _ANOTHER
+
+
+@pytest.mark.parametrize("dsn", [
+    "postgresql://u:s3/cret@nowhere:5432/cortex_test", "postgresql://u:/s3cret@nowhere/cortex_test",
+    f"{_USER}/s3cret", "host=nowhere password=x dbname='s3cret cortex_test'",
+], ids=["a slash in the password", "a password that starts with one", "a name", "a quoted name"])
+def test_the_reason_quotes_nothing_of_the_DSN(dsn):
+    """A password with a ``/`` in it is read as the beginning of the database's name."""
+    said = refusal(dsn)
+    assert said == _ANOTHER or said == "the DSN could not be read (OperationalError)"
+    assert not any(part in said for part in ("s3", "cret", "nowhere", "@"))
 
 
 @pytest.mark.parametrize("name", ["latest", "app_latest", "contest", "test", "cortex_test2",

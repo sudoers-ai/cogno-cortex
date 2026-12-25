@@ -36,6 +36,14 @@
   host's (`PdfLabels`, with plain English defaults); amounts are integer cents (`format_cents`). `fpdf2`
   is imported when a document is rendered. Wiring: `docs/HOST_INTEGRATION.md` § 11.
 
+### Fixed
+
+- **A skill that only asked reports no write.** `CortexDispatcher.execute` copied the manifest's
+  `mutating` onto the result of every successful call, so a skill that returned
+  `needs_confirmation=True` (it ran, and committed nothing) came back with `side_effect=True`. It is
+  `False` now; `needs_confirmation`, the payload and `is_mutating` are what they were, and the
+  confirmed call reports its write as before.
+
 ### Added (off by default)
 
 - **`DocumentsAccess.candidates` and `shown`** — `consult_documents` can choose the passages it

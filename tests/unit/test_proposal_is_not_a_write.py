@@ -1,0 +1,74 @@
+"""A skill that only ASKED reports no write — and what records writes on the other side agrees.
+
+A mutating skill may run, read, commit nothing and return ``needs_confirmation=True``. The call
+succeeded and the manifest says ``mutating``, so a dispatcher that copies the manifest onto the
+result says "this wrote". ``side_effect`` describes the CALL.
+
+The readers here are cogno-anima's own: its commit sink, which decides whether a turn may run again,
+and its idempotency guard, which decides whether the confirmed call may run at all. Each case has
+the confirmed twin as its control: the same skill, the same dispatcher, the yes given.
+"""
+
+import pytest
+
+from cogno_anima.tools import (
+    CommitRecordingDispatcher, IdempotentDispatcher, InMemoryIdempotencyStore, committed, new_sink,
+)
+
+from cogno_cortex import BaseTool, SkillManifest, SkillResult, build_dispatcher
+
+_TOOL = "cancel_slot"
+
+
+class _Cancel(BaseTool):
+    """Reads first; commits only when the person already said yes."""
+
+    @property
+    def name(self):
+        return _TOOL
+
+    @property
+    def description(self):
+        return "cancel a slot"
+
+    async def run(self, context):
+        context.metadata["ran"].append(True)
+        if context.metadata["confirmed"]:
+            return SkillResult(skill_name=self.name, payload="Cancelled.")
+        return SkillResult(skill_name=self.name, payload="It starts in two hours. Cancel it?",
+                           needs_confirmation=True)
+
+
+def _skills(*, confirmed, ran=None, mutating=True):
+    manifest = SkillManifest(name=_TOOL, tool_class=_Cancel, mutating=mutating)
+    return build_dispatcher([manifest], metadata={"confirmed": confirmed,
+                                                  "ran": [] if ran is None else ran})
+
+
+@pytest.mark.parametrize("mutating, confirmed, wrote", [
+    (True, False, False), (True, True, True), (False, False, False), (False, True, False),
+], ids=["a write that asks", "a write", "a read that asks", "a read"])
+async def test_side_effect_says_whether_THIS_call_wrote(mutating, confirmed, wrote):
+    skills = _skills(confirmed=confirmed, mutating=mutating)
+    result = await skills.execute(_TOOL, {})
+    assert result.ok is True and result.side_effect is wrote
+    # the two facts beside it are untouched: what the skill asked, and what the TOOL is
+    assert result.needs_confirmation is not confirmed
+    assert skills.is_mutating(_TOOL) is mutating
+
+
+@pytest.mark.parametrize("confirmed", [False, True], ids=["proposal", "confirmed"])
+async def test_the_commit_sink_records_the_confirmed_call_only(confirmed):
+    sink = new_sink()
+    await CommitRecordingDispatcher(_skills(confirmed=confirmed), sink).execute(_TOOL, {})
+    assert committed(sink) is confirmed
+
+
+async def test_a_proposal_does_not_spend_the_confirmed_calls_one_run():
+    """Asked, then confirmed with the same arguments, then sent once more by mistake: the guard
+    lets the first two reach the skill and withholds only the repeat of the write."""
+    store, ran = InMemoryIdempotencyStore(), []
+    for confirmed in (False, True, True):
+        await IdempotentDispatcher(_skills(confirmed=confirmed, ran=ran), store,
+                                   scope="tenant:contact", rules={_TOOL: 600}).execute(_TOOL, {})
+    assert len(ran) == 2

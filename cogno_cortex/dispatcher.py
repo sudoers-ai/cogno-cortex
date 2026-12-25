@@ -81,8 +81,11 @@ class CortexDispatcher:
         # Pure transport: the skill's promise travels, this layer decides nothing about it.
         asks = bool(result.needs_confirmation)
         if result.ok:
-            return ToolResult(output=str(result.payload), ok=True, side_effect=mutating,
-                              needs_confirmation=asks)
+            # ``side_effect`` says what THIS call did. A skill that asked first promises that it
+            # committed nothing, so a tool that writes has not written yet; what it IS stays in
+            # ``is_mutating``.
+            return ToolResult(output=str(result.payload), ok=True,
+                              side_effect=mutating and not asks, needs_confirmation=asks)
         # A FAILED call reports no side effect. ``mutating`` is a property of the TOOL, read
         # from the manifest per NAME before anything ran, so copying it here would say "this
         # booking wrote something" about a booking the skill rejected. Nothing is lost: the

@@ -41,7 +41,9 @@ Build the dispatcher per turn (cheap) so `names`/`metadata` reflect the current 
 - `tools_schema()` = the chosen manifests as OpenAI tool defs (a manifest with no
   `parameters` falls back to a `{query: string}` schema).
 - `execute(name, args)`: runs the skill via the bus; `SkillResult.ok` →
-  `ToolResult(ok=True, output=str(payload), side_effect=manifest.mutating)`; a skill
+  `ToolResult(ok=True, output=str(payload), side_effect=manifest.mutating)`; a skill that
+  returns `needs_confirmation=True` ran and committed nothing, so its result carries that flag
+  and `side_effect=False` whatever the manifest says; a skill
   returning `status="error"` → recoverable `ToolResult(ok=False)`; an unknown name →
   recoverable `ToolResult(ok=False, error="unknown tool: …")` so the EGO self-corrects.
 - a skill that **raises** propagates (a bug/infra fault is not silently swallowed).

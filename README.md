@@ -191,6 +191,7 @@ is built over.
 | Module | Extra | What it does |
 |---|---|---|
 | `doc_catalog` | none | a closed catalog of curated markdown topics from a folder you give, a deterministic ranking over them (`LexicalIndex`, or any `KnowledgeIndex` of yours), and the list of topics a model reads |
+| `pdf_docs` | `pdf` (`fpdf2`) | a statement of amounts and an agenda as PDF bytes: pure, the same data is the same bytes, and every word on the page is a parameter (`PdfLabels`) |
 
 ```python
 from cogno_engram.textfold import fold          # or yours: one fold for the whole application
@@ -202,7 +203,7 @@ names = await index.search("when are you open?", k=2)        # names, best first
 topic = catalog.read(names[0]) if names else None            # a key, never a path
 ```
 
-Wiring: [`docs/HOST_INTEGRATION.md`](docs/HOST_INTEGRATION.md) § 10.
+Wiring: [`docs/HOST_INTEGRATION.md`](docs/HOST_INTEGRATION.md) § 10 and § 11.
 
 ## What stays at the host
 
@@ -229,7 +230,8 @@ you can assemble a body of your own.
 
 ```bash
 pip install -e ".[dev,documents,web]"   # dev pulls cogno-engram (the skill tests use its real
-                                        # store) and httpx (web_fetch runs against a local server)
+                                        # store), httpx (web_fetch runs against a local server)
+                                        # and fpdf2 (pdf_docs renders for real)
 pytest tests/unit -q            # fast, no network
 pytest tests/integration -q     # real EGO over Ollama, auto-skips if absent; the Postgres
                                 # leg needs CORTEX_TEST_PG_DSN naming a *test* database; the
@@ -250,7 +252,7 @@ Every `.md` of this repository.
 - [`docs/HOST_INTEGRATION.md`](docs/HOST_INTEGRATION.md) — how a host wires cortex: the pieces,
   the per-turn flow, how a skill becomes a tool, custom providers, composing with MCP and native
   tools, feedback and metering, § 7, `consult_documents`, § 8, the web skills, § 9, the two
-  memory skills, and § 10, the catalog of topics.
+  memory skills, § 10, the catalog of topics, and § 11, the PDF documents.
 - [`docs/CONSULT_DOCUMENTS.md`](docs/CONSULT_DOCUMENTS.md) — the full contract of the documents
   skill: the two gates, the description, the two fused searches, the floors and their one
   exception, reading a document whole, «did you mean…?» over a negative, what the executor reads,

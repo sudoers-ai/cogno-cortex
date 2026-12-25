@@ -244,11 +244,42 @@ listing = format_topic_list(catalog.topics(), tool_names=turn_tool_names)
   callable folds the files and the question.
 - **`format_topic_list` passes the prompt guard; a `DocEntry` does not.** Whoever writes a `title` or a
   `content` in a prompt runs it through `cogno_anima.security.prompt_guard.sanitize_untrusted` with
-  the turn's tool names, as every skill here does. Curated text is still text from a file.
+  the turn's tool names, as `consult_documents`, `web_search` and `web_fetch` do with what they
+  read. Curated text is still text from a file.
 - **For documents people upload**, with an owner, readers and passages, this is the wrong tool:
   see § 7.
 
-## 11. What stays yours
+## 11. Two documents as PDF (extra `pdf`)
+
+`cogno_cortex.skills.pdf_docs` draws a statement of amounts and an agenda. It is the last step of a
+report tool of yours, never the tool: who may ask, which rows they may see, the confirmation, the
+file's name and the link are decided before and after it.
+
+```python
+from functools import partial
+from cogno_cortex.skills.pdf_docs import (PdfLabels, Statement, StatementRow, format_cents,
+                                          render_statement)
+
+GERMAN = PdfLabels(statement="Kontoauszug", period="Zeitraum", total="Summe",
+                   statement_columns=("Tag", "Text", "Kunde", "Betrag"),
+                   generated=lambda at: f"Erstellt am {at:%d.%m.%Y}",
+                   day=lambda day: f"{day:%d.%m.%Y}",
+                   money=partial(format_cents, symbol="EUR ", thousands=".", decimal=","))
+
+pdf = render_statement(Statement(name, "März 2026", tuple(rows)), generated_at=now, labels=GERMAN)
+```
+
+- **`generated_at` is required and is the only date.** Pass the instant of the request, with its time
+  zone (`datetime.now(timezone.utc)`; a date without one is a `ValueError`): the same rows and the
+  same instant give the same bytes on any machine, so a second run can be compared with the first.
+- **Amounts are integer cents**, signed, all the way.
+- **Only Latin-1 is drawn.** On any other character `fpdf2` raises, and the message quotes it. The euro
+  sign is one of them, in a `symbol` too: write `EUR`. Replace what the font lacks (an emoji in a
+  contact's name) before you call, and log the exception's type.
+- **Rendering is synchronous work.** For a long statement call it off the event loop
+  (`asyncio.to_thread`).
+
+## 12. What stays yours
 
 Concrete skills (the product), shell/http/remote providers, persona selection
 (`cogno-persona`), RBAC, metering, MCP transport. cortex is the framework; you bring

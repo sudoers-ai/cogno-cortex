@@ -29,6 +29,12 @@
   found by a key and never by a path; nothing is logged; the list passes `sanitize_untrusted` with the
   turn's tool names, each line and then all of them, so a file cannot take another topic out of it.
   Wiring: `docs/HOST_INTEGRATION.md` § 10.
+- **`cogno_cortex.skills.pdf_docs`** (new extra `pdf`, for `fpdf2`; no tool and no manifest): a
+  statement of amounts and an agenda as PDF bytes (`render_statement`, `render_agenda`). Pure: the
+  date the document was generated is a parameter and must carry its time zone, so the same data
+  renders the same bytes on any machine. Every word on the page, the dates and the amounts are the
+  host's (`PdfLabels`, with plain English defaults); amounts are integer cents (`format_cents`). `fpdf2`
+  is imported when a document is rendered. Wiring: `docs/HOST_INTEGRATION.md` § 11.
 
 ### Added (off by default)
 

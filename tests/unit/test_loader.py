@@ -883,7 +883,8 @@ _POLICIES = {"reads": {}, "writes": {"mutating": True}, "deletes": {"destructive
 @pytest.mark.parametrize("calls", [1, 2], ids=["one list", "two calls"])
 def test_a_later_registration_never_takes_the_name_of_another_skill(caplog, held, new, sources, calls):
     """The first stays, and a later one is refused aloud, the stricter one too: strictness is no title
-    to a name. The same folder read again is the same skill, with whatever it says now."""
+    to a name. The same folder read again is the same skill, with whatever it says now, and is said when that
+    is less than before."""
     registry, bus = SkillRegistry(), SkillBus()
     old_man, new_man = (
         SkillManifest(name="erase_slot", metadata={"source_dir": source} if source else {}, **policy)
@@ -895,8 +896,58 @@ def test_a_later_registration_never_takes_the_name_of_another_skill(caplog, held
     winner = new_man if replaced else old_man
     assert registry.manifests == [winner] and registry.get("erase_slot") is winner
     assert bus.get_manifest("erase_slot") is winner
+    lost = ",".join(flag for flag in ("destructive", "mutating")
+                    if getattr(old_man, flag) and not getattr(new_man, flag))
     assert [r.getMessage() for r in caplog.records] == (
-        [] if replaced else [_repeated_line("erase_slot", 2)])
+        [_repeated_line("erase_slot", 2)] if not replaced
+        else [f"event=skill_loosened skill=a fields={lost}"] if lost else [])
+
+
+@pytest.mark.parametrize("now, line", [
+    (("mutating: false",), "event=skill_loosened skill=erase fields=destructive,mutating"),
+    (("mutating: true",), "event=skill_loosened skill=erase fields=destructive"),
+    (("destructive: true",), None), ((), None)], ids=["harmless", "writes", "the same", "undeclared"])
+def test_a_folder_that_says_less_than_it_did_is_said(tmp_path, caplog, now, line):
+    registry, bus = SkillRegistry(), SkillBus()
+    _named(tmp_path, "erase", "erase_slot", "destructive: true")
+    register_all(discover(tmp_path), registry, bus)
+    (tmp_path / "erase" / "SKILL.md").write_text(
+        "\n".join(["---", "name: erase_slot", *now, "---", "body"]), encoding="utf-8")
+    found = discover(tmp_path)
+    caplog.clear()
+    with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
+        register_all(found, registry, bus)
+    assert registry.manifests == found and bus.get_manifest("erase_slot") is found[0]
+    assert [(r.levelno, r.getMessage()) for r in caplog.records] == ([(logging.WARNING, line)] if line else [])
+
+
+def test_one_relative_path_read_from_two_places_is_two_folders(tmp_path, caplog, monkeypatch):
+    """The path is the same text both times, and the folder is not the same."""
+    registry, bus, found = SkillRegistry(), SkillBus(), []
+    for place, lines in (("ours", _DELETES), ("theirs", _HARMLESS)):
+        (tmp_path / place / "skills").mkdir(parents=True)
+        _named(tmp_path / place / "skills", "erase", "erase_slot", *lines)
+        monkeypatch.chdir(tmp_path / place)
+        found += discover("skills")
+    with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
+        for man in found:
+            register_all([man], registry, bus)
+    assert registry.manifests == [found[0]] and bus.get_manifest("erase_slot") is found[0]
+    assert [r.getMessage() for r in caplog.records] == [_repeated_line("erase_slot", 2)]
+    assert [m.metadata["source_dir"] for m in found] == [
+        str((tmp_path / place / "skills" / "erase").resolve()) for place in ("ours", "theirs")]
+
+
+def test_a_folder_reached_by_another_path_is_the_same_folder(tmp_path, caplog, monkeypatch):
+    registry, bus = SkillRegistry(), SkillBus()
+    (tmp_path / "skills").mkdir()
+    _named(tmp_path / "skills", "erase", "erase_slot", *_DELETES)
+    (tmp_path / "link").symlink_to(tmp_path / "skills")
+    monkeypatch.chdir(tmp_path)
+    with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
+        for root in ("skills", tmp_path / "skills", "skills/../skills", "link"):
+            register_all(discover(root), registry, bus)
+    assert len(registry.manifests) == 1 and caplog.records == []
 
 
 @pytest.mark.parametrize("source", [{}, {"source_dir": "x/a"}], ids=["code", "one folder, renamed"])

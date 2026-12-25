@@ -21,6 +21,8 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   `event=skill_contradicted skill=<folder|-> field=<mutating|destructive> used=true count=<n>` when a
   `SKILL.md` says two things of a flag, in another format's words or in a second block of fields (the
   strict reading is used; `n` values are against the flag as it was given);
+  `event=skill_loosened skill=<folder|-> fields=<destructive,mutating>` when a folder read again by
+  `register_all` no longer declares a flag that the skill it replaces had (it is replaced all the same);
   `event=skill_name_repeated name_sha=<16 hex> count=<n>` when `n` skills came with one name (folders
   of one root are all refused; in `register_all` the first stays and the later one is refused);
   `event=skill_field_invalid skill=<folder|-> field=<field> used=<true|5|default>` when a
@@ -53,8 +55,8 @@ This library follows the Cogno house rule: **libraries emit, the host configures
 ## What gets logged
 - `cogno_cortex.bus` — DEBUG `event=skill_invoked`.
 - `cogno_cortex.loader` — WARNING `event=skill_import_failed`, `event=skill_load_failed`,
-  `event=skill_undeclared`, `event=skill_contradicted`, `event=skill_name_repeated`,
-  `event=skill_field_invalid`.
+  `event=skill_undeclared`, `event=skill_contradicted`, `event=skill_loosened`,
+  `event=skill_name_repeated`, `event=skill_field_invalid`.
 - `cogno_cortex.dispatcher` — WARNING `event=skill_result_invalid`.
 - `cogno_cortex.skills.consult_documents` — the four `consult_documents_*` WARNINGs
   above (six call sites): an exception TYPE or a width, never the question, a title or a

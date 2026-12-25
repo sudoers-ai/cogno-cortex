@@ -40,7 +40,9 @@ A name speaks for ONE skill: the model, the policy question and a provider that 
 name know nothing but the name, so the harmless declaration of one would answer for the other. Folders
 of one root that share a name are all refused by ``discover``, for nothing says which is right. In
 ``register_all`` the order is the host's, and THE FIRST STAYS: a later skill never takes its name, nor
-costs it its place. Each refusal is one ``event=skill_name_repeated``.
+costs it its place. Each refusal is one ``event=skill_name_repeated``. The same folder read again is the
+same skill, whatever path it is reached by (``metadata["source_dir"]`` is the resolved one), and replaces
+itself; one that declares less than it did is one ``event=skill_loosened``.
 """
 
 from __future__ import annotations
@@ -421,7 +423,7 @@ def load_skill_dir(skill_dir: Path) -> Optional[SkillManifest]:
         destructive=bool(destructive),
         tool_class=tool_class,
         skill_instructions=body,
-        metadata={"source_dir": str(skill_dir)},
+        metadata={"source_dir": str(skill_dir.resolve())},     # the folder, wherever it is read from
     )
 
 
@@ -459,6 +461,15 @@ def _same_skill(new: SkillManifest, held: SkillManifest) -> bool:
                            and source == held.metadata.get("source_dir"))
 
 
+def _say_what_it_lost(new: SkillManifest, held: list[SkillManifest]) -> None:
+    """Say that a folder read again declares less than the skill it is about to replace: which flags."""
+    lost = [flag for flag in ("destructive", "mutating")
+            if not getattr(new, flag) and any(getattr(old, flag) for old in held)]
+    if lost:
+        logger.warning("event=skill_loosened skill=%s fields=%s",
+                       log_label(Path(str(new.metadata.get("source_dir") or "")).name), ",".join(lost))
+
+
 def discover(root: Path | str) -> list[SkillManifest]:
     """Discover all skills under ``root`` (each immediate subdir with a ``SKILL.md``).
 
@@ -489,12 +500,14 @@ def register_all(
     The first skill of a name stays, in one list or between two calls: a later one of that name is
     refused, the stricter of the two included, with one ``event=skill_name_repeated``. So a host lists
     its own skills before anybody else's. The same folder read again is the same skill, and replaces
-    itself with what the file says now."""
+    itself with what the file says now; when that is less than before (it asked first, and does not now),
+    one ``event=skill_loosened`` names the flags."""
     for man in manifests:
-        there = [*registry.manifests, bus.get_manifest(man.name)]
-        if not all(_same_skill(man, held) for held in there
-                   if held is not None and _spoken(held.name) == _spoken(man.name)):
+        there = [held for held in (*registry.manifests, bus.get_manifest(man.name))
+                 if held is not None and _spoken(held.name) == _spoken(man.name)]
+        if not all(_same_skill(man, held) for held in there):
             _name_repeated(man.name, 2)
             continue
+        _say_what_it_lost(man, there)
         registry.register(man)
         bus.register_manifest(man)

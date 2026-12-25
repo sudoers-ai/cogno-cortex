@@ -52,13 +52,16 @@
   `read_only: false`): it loaded as harmless, and loads now with both `True` and one
   `event=skill_undeclared`. **A skill that only reads has to say `mutating: false`.** With one of the two
   given, the other keeps its default, `False`.
-- **A name speaks for one skill.** The last skill of a name used to win in silence, its harmless
-  declaration included. `discover()` refuses every folder of a root that shares a name. In
-  `register_all` and `build_dispatcher` **the first skill of a name stays** and a later one is refused,
-  in one list or between two calls, the stricter one included: list your own skills before anybody
-  else's. The same folder read again still replaces itself; a manifest built in code does not. Each
-  refusal is one `event=skill_name_repeated` (the name's digest and the count). Capitals, spaces around
-  the name and characters that do not show make no difference.
+- **A name speaks for one skill.** The last skill of a name used to win in silence, its harmless declaration
+  included. `discover()` refuses every folder of a root that shares a name. In `register_all` and
+  `build_dispatcher` **the first skill of a name stays** and a later one is refused, in one list or between
+  two calls, the stricter one included: list your own skills before anybody else's. The same folder read
+  again still replaces itself, with one `event=skill_loosened` when it declares less than it did; a manifest
+  built in code does not. `metadata["source_dir"]` is the resolved path, so one relative path read from two
+  places is two folders and no longer one skill. Each refusal is one WARNING, `event=skill_name_repeated`
+  (the name's digest and the count), and raises nothing: the application starts without that skill, or
+  without both of one root. Capitals, spaces around the name and characters that do not show make no
+  difference.
 - **A flag that seems to be given is not a flag left out.** `destructve: true` (one slip of the
   keyboard), `name: x, destructive: true`, `destructive true`, `is_destructive: true`,
   `annotations: {destructiveHint: true}` (any key that holds the name, nested or not), or a

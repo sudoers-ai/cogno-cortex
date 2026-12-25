@@ -71,7 +71,7 @@ _BOOL_TRUE = {"true", "yes", "1"}
 #: line that starts with ``#`` gives nothing.
 _DECLARES_RE = re.compile(r"(?:[^\w#]*(\w+)\W*?[:=](.*)|[^\w#-]*(\w+)\W*$)")
 #: What separates one field from the next on a line, or opens a mapping, a list or a comment.
-_SEPARATOR_RE = re.compile(r"[{}\[\](),;#]")
+_SEPARATOR_RE = re.compile(r"[{\[(,;#]")
 _PRIORITY_RE = re.compile(r"[+-]?[0-9]{1,9}")
 _PLAIN_NAME_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
@@ -188,8 +188,11 @@ def _letters(text: str) -> str:
 
 def _keys(line: str) -> list[str]:
     """What the line writes before each ``:`` or ``=``, as letters and digits alone: from the start of
-    the line or the last separator, or the last word when a value stands before it (``a tool  name:``)."""
-    keys = []
+    the line or the last separator, or the last word when a value stands before it (``a tool  name:``).
+    A line of two words and no mark is a key and its value (``is_destructive true``)."""
+    keys, words = [], line.partition("#")[0].split()
+    if len(words) == 2 and ":" not in line and "=" not in line:
+        return [_letters(words[0])]
     for i, part in enumerate(re.split("[:=]", line)[:-1]):
         pieces = _SEPARATOR_RE.split(part)
         if len(pieces) == 1 and i > 0:

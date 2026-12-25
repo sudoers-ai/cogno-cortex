@@ -335,6 +335,7 @@ def test_a_flag_misspelled_by_one_slip_is_not_a_flag_left_out(tmp_path, caplog, 
     "annotations: {{title: x, \"{} hint\": true}}", "annotations: {{is_{}_tool: true}}",
     "annotations:\n  title: x\n  is-{}-hint: true", "annotations: [{{x-{}.hint: true}}]",
     "version: 1, {} hint: true", "annotations: {{({}): true}}", "note: a tool {}-hint: true",
+    "- {} {{value: true}}", "- {} {{value = true}}", "x{} is true", "is_{} true  # it does",
 ])
 @pytest.mark.parametrize("name", ["mutating", "destructive"])
 def test_a_line_that_seems_to_give_a_flag_is_not_a_flag_left_out(tmp_path, caplog, name, line):
@@ -347,14 +348,107 @@ def test_a_line_that_seems_to_give_a_flag_is_not_a_flag_left_out(tmp_path, caplo
 
 @pytest.mark.parametrize("line", [
     "# {}: true", "  # {} true", "note: never {}", "tags: {}, math", "tags: [{}]", "author: them",
-    "description: Not {} at all", "description: Lists slots. Never {} on a visit: safe",
-    "annotations: {{readOnlyHint: true, title: {}}}", "mutation: true", "construct: true", "instructive: true",
+    "description: >\n  Is it {}\n  or not", "- {} tools", "- a {} tool", "description: Not {} at all",
+    "description: Lists slots. Never {} on a visit: safe",
+    "annotations: {{readOnlyHint: true, title: {}}}",
+    "mutation: true", "construct: true", "instructive: true",
 ])
 def test_another_key_or_a_mention_is_not_the_flag(tmp_path, caplog, line):
     lines = [text.format(name) for name in ("mutating", "destructive") for text in (line, "{}: false")]
     with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
         man = load_skill_dir(_write_skill(tmp_path, "s", *lines))
     assert (man.mutating, man.destructive) == (False, False) and caplog.records == []
+
+
+#: How a header may give a flag, and whether ``false`` written so is read as ``false``. Where it is not,
+#: ``false`` is no permission either: the flag is ``True``.
+_SHAPES = {
+    "a line": ("{k}: {v}", True), "no space": ("{k}:{v}", True), "a space before": ("{k} : {v}", True),
+    "equals": ("{k} = {v}", True), "an item": ("- {k}: {v}", True), "a bullet": ("* {k}: {v}", True),
+    "indented": ("policy:\n  {k}: {v}", True), "two levels": ("a:\n  b:\n    {k}: {v}", True),
+    "a nested item": ("policy:\n  - {k}: {v}", True), "bold": ("**{k}**: {v}", True),
+    "braces": ("policy: {{{k}: {v}}}", False), "braces, equals": ("policy: {{{k} = {v}}}", False),
+    "second in braces": ("policy: {{level: 3, {k}: {v}}}", False),
+    "a list of braces": ("policy: [{{{k}: {v}}}]", False),
+    "brackets": ("policy: [{k}: {v}]", False),
+    "in a remark": ("description: a tool ({k}: {v})", False),
+    "after a hash": ("version: 1  # {k}: {v}", False),
+    "second on the line": ("version: 1, {k}: {v}", False),
+    "after a semicolon": ("version: 1; {k} = {v}", False), "a merge": ("<<: {{{k}: {v}}}", False),
+    "a comma after": ("policy: {{\n  {k}: {v},\n}}", False), "no colon": ("{k} {v}", False),
+    "a value of its own line": ("{k}:\n  {v}", False),
+}
+#: How its key may be written, and whether that is its name.
+_KEYS = {
+    "{n}": True, '"{n}"': True, "'{n}'": True, "{t}": True, "{u}": True, '"{u}"': True,
+    "{n}Hint": False, "{n}_hint": False, "{n}-hint": False, '"{n}Hint"': False, "{u}_HINT": False,
+    '"is {n} hint"': False, "{split}": False, "is_{n}": False, "is{t}": False,
+    "{first}{n}": False, "{rest}": False, "{swapped}": False,
+}
+_VALUES = {"true": False, "True": False, "TRUE": False, '"true"': False, "'True'": False, "1": False,
+           '"1"': False, "yes": False, "on": False, "0": False, "no": False, "null": False,
+           "false": True, "False": True, "FALSE": True, '"false"': True, "'False'": True}
+
+
+@pytest.mark.parametrize("shape", _SHAPES)
+@pytest.mark.parametrize("name, other", [("destructive", "mutating"), ("mutating", "destructive")])
+def test_every_way_to_declare_a_flag_gives_what_it_declares(tmp_path, name, other, shape):
+    """The grid: the shape of the header, the spelling of the key and the type of the value, in the
+    header and in a second block under it. The other flag says ``false``, so that the skill has declared
+    something and nothing but this line can say otherwise."""
+    line, reads_false = _SHAPES[shape]
+    skill, harmless = _write_skill(tmp_path, "s"), 0
+    cut = {"n": name, "t": name.title(), "u": name.upper(), "first": name[0], "rest": name[1:],
+           "split": f"{name[:3]}_{name[3:6]}_{name[6:]}",
+           "swapped": name[:3] + name[4] + name[3] + name[5:]}
+    for (key, is_name), (value, is_false) in product(_KEYS.items(), _VALUES.items()):
+        if shape == "no colon" and " " in key:
+            continue                    # a sentence: nothing says where its key ends
+        given = line.format(k=key.format(**cut), v=value)
+        (skill / "SKILL.md").write_text(f"---\nname: s\n{other}: false\n{given}\n---\nbody", encoding="utf-8")
+        allowed = reads_false and is_name and is_false
+        assert getattr(load_skill_dir(skill), name) is not allowed, given
+        harmless += allowed
+        if value == "true":
+            (skill / "SKILL.md").write_text(
+                f"---\nname: s\n{other}: false\n---\n---\n{given}\n---\nbody", encoding="utf-8")
+            assert getattr(load_skill_dir(skill), name) is True, given
+    assert harmless == (30 if reads_false else 0)
+
+
+@pytest.mark.parametrize("header, loads", [
+    ('{{\n  "name": "s",\n  "{o}": false,\n  "{n}": {v}\n}}', True),
+    ('{{"name": "s", "{o}": false, "{n}": {v}}}', False), ('{{"{n}": {v}}}', False),
+    ("[{n}: {v}]", False), ("name: s\n{o}: false\npolicy: {{\"{n}\": {v}}}", True),
+], ids=["JSON on its lines", "JSON on one line", "one key", "a list", "JSON as a value"])
+@pytest.mark.parametrize("name, other", [("destructive", "mutating"), ("mutating", "destructive")])
+def test_a_header_in_json_hides_no_flag(tmp_path, header, loads, name, other):
+    """One field per line is read; ``{...}`` or ``[...]`` for a header refuses the file."""
+    skill = _write_skill(tmp_path, "s")
+    for value in ("true", '"true"', "1", "null"):
+        (skill / "SKILL.md").write_text(
+            f"---\n{header.format(n=name, o=other, v=value)}\n---\nbody", encoding="utf-8")
+        assert [getattr(man, name) for man in discover(tmp_path)] == ([True] if loads else []), value
+
+
+@pytest.mark.parametrize("field", ["name", "description", "tags", "version", "provider", "priority",
+                                   "mutating", "destructive"])
+@pytest.mark.parametrize("line", ["{}: x", "{} = x", "{} : x", "'{}': x", '"{}": x', "  {}: x", "{}:"])
+def test_one_field_of_ours_out_of_its_place_is_enough_to_refuse_the_file(tmp_path, field, line):
+    skill = _write_skill(tmp_path, "s")
+    for key in (field, field.title(), field.upper()):
+        (skill / "SKILL.md").write_text(f"# A title\n---\n{line.format(key)}\n---\nbody", encoding="utf-8")
+        with pytest.raises(ValueError, match="not where the file starts"):
+            load_skill_dir(skill)
+
+
+@pytest.mark.parametrize("line", ["license: MIT", "'license': MIT", "license = MIT", "license : MIT",
+                                  "allowed-tools: x", "  license: MIT"])
+def test_a_header_of_other_fields_is_a_header_that_declares_nothing(tmp_path, line):
+    skill = _write_skill(tmp_path, "s")
+    (skill / "SKILL.md").write_text(f"---\n{line}\n---\nbody", encoding="utf-8")
+    man = load_skill_dir(skill)
+    assert (man.mutating, man.destructive, man.skill_instructions) == (True, True, "body")
 
 
 def _with_body(root: Path, body: str, *lines: str) -> Path:
@@ -380,7 +474,7 @@ def test_a_flag_given_under_the_frontmatter_is_not_a_flag_left_out(tmp_path, cap
     "policy: {destructive: true}", "destructve: false",
 ])
 @pytest.mark.parametrize("body", [
-    "---\n{}\n---\nUse it.", "{}\n---\nUse it.", "\n\n---\n---  \nname: s\n{}\n---\nUse it.",
+    "---\n{}\n---\nUse it.", "{}\n---  \nUse it.", "\n\n---\n---  \nname: s\n{}\n---\nUse it.",
     "---\n{}\nUse it.", "# A title\n---\nname: s\n{}\n---\nUse it.",
 ], ids=["a second block", "no fence before it", "fences first", "never closed", "after a title"])
 def test_a_second_block_is_read_as_the_first_one_is(tmp_path, caplog, line, body):
@@ -414,9 +508,10 @@ def test_instructions_with_a_rule_in_them_are_not_a_second_block(tmp_path, caplo
 @pytest.mark.parametrize("body, lines", [
     ("destructive: true", ("mutating: false", "destructive: false")),
     ("mutating: false\ndestructive: false", ("mutating: false",)),
+    ("Destructive: 'FALSE'", ("mutating: false",)),
     ("This is not destructive.\n- destructive\nDestructive\n# Destructive: a title",
      ("mutating: false",)),
-], ids=["the frontmatter says", "the body says no", "a mention"])
+], ids=["the frontmatter says", "the body says no", "it says no in capitals", "a mention"])
 def test_the_body_does_not_answer_for_what_the_frontmatter_says(tmp_path, caplog, body, lines):
     with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
         man = load_skill_dir(_with_body(tmp_path, body, *lines))
@@ -488,6 +583,15 @@ def test_a_file_that_declares_nothing_is_confirmed_first(tmp_path, caplog, text,
         (logging.WARNING, "event=skill_undeclared skill=s used=destructive")]
 
 
+def test_the_log_of_an_undeclared_skill_holds_no_odd_folder_name(tmp_path, caplog):
+    for folder in ("call Rui Tavares", "s\nevent=forged"):
+        _write_skill(tmp_path, folder)
+    with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
+        assert [m.destructive for m in discover(tmp_path)] == [True, True]
+    assert [r.getMessage() for r in caplog.records] == [
+        "event=skill_undeclared skill=- used=destructive"] * 2
+
+
 _FIELD_LINES = "name: eraser\ndescription: call Rui Tavares\ndestructive: true\n"
 _CLOSED = f"---\n{_FIELD_LINES}---\nbody"
 
@@ -496,7 +600,7 @@ _CLOSED = f"---\n{_FIELD_LINES}---\nbody"
     f"# A title\n{_CLOSED}", f"Some text.\n\n{_CLOSED}", f"\ufeff# A title\n\n{_CLOSED}",
     f"{_FIELD_LINES}---\nbody", f"\n\n{_FIELD_LINES}\nbody", f"-{_CLOSED}", f"--- yaml{_CLOSED[3:]}",
     f"```yaml\n{_CLOSED}\n```", f"\u200b{_CLOSED}",
-    "# A title\n- destructive: true\n", "# A title\n---\nmutating = true\n---\nbody",
+    "# A title\n- Destructive: true\n", "# A title\n---\nmutating = true\n---\nbody",
     f"---\nNote: it deletes.\n---\n{_FIELD_LINES}---\nbody",
     f"---\n{_FIELD_LINES}body", f"---\n{_FIELD_LINES}---- end\nbody", "---", "---\n", "---  ",
     "---\n- name: eraser\n- destructive: true\n---\nbody", "---\n[destructive, mutating]\n---\nbody",
@@ -690,13 +794,20 @@ def test_a_later_registration_never_takes_the_name_of_another_skill(caplog, held
         [] if replaced else [_repeated_line("erase_slot", 2)])
 
 
-def test_another_spelling_of_a_registered_name_does_not_stand_beside_it(caplog):
+@pytest.mark.parametrize("source", [{}, {"source_dir": "x/a"}], ids=["code", "one folder, renamed"])
+def test_another_spelling_of_a_registered_name_does_not_stand_beside_it(caplog, source):
     registry, bus = SkillRegistry(), SkillBus()
-    register_all([SkillManifest(name="erase_slot")], registry, bus)
+    register_all([SkillManifest(name="erase_slot", metadata=source)], registry, bus)
     with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
-        register_all([SkillManifest(name="Erase_Slot ", destructive=True)], registry, bus)
+        register_all([SkillManifest(name="Erase_Slot ", destructive=True, metadata=source)], registry, bus)
     assert registry.skill_names() == ["erase_slot"] and bus.get_manifest("Erase_Slot ") is None
     assert [r.getMessage() for r in caplog.records] == [_repeated_line("erase_slot", 2)]
+
+
+def test_capitals_of_any_alphabet_make_one_name():
+    registry, bus = SkillRegistry(), SkillBus()
+    register_all([SkillManifest(name="stra\u00dfe"), SkillManifest(name="STRASSE")], registry, bus)
+    assert registry.skill_names() == ["stra\u00dfe"]
 
 
 def test_a_name_held_by_the_bus_alone_is_held(caplog):

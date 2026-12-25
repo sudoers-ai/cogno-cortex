@@ -106,6 +106,8 @@
 
 ### Tests
 
+- A grid of the ways a `SKILL.md` can declare a flag (the shape of the header, the spelling of the key,
+  the type of the value) asserts what each one gives.
 - `- destructive: true` in a header, and a call that failed with text in `needs_confirmation`, have
   their tests. The price of a question asked with the text `"true"` (it counts as the write, and the yes
   to it is refused as a repeat) is written in `docs/HOST_INTEGRATION.md` § 3 and held by a test.

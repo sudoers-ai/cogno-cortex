@@ -72,8 +72,19 @@ Build the dispatcher per turn (cheap) so `names`/`metadata` reflect the current 
   way the parser does not read (indented, quoted, with `=`) is not. An unreadable `priority`
   becomes the default. Each is one `event=skill_field_invalid` in the log, and the other skills
   load as usual.
-- a folder whose `SKILL.md` cannot be read (not UTF-8, a frontmatter that never closes) is
-  skipped with one `event=skill_load_failed`, and the others load. `load_skill_dir` raises.
+- a folder whose `SKILL.md` cannot be read is skipped with one `event=skill_load_failed`, and the
+  others load; `load_skill_dir` raises. That is a file that is not UTF-8, and a frontmatter that is
+  there and cannot be read: a title or any text before it, its first `---` missing, one that never
+  closes (only a line of `---` and nothing else closes it), one that is a list, a sentence or `{...}`
+  instead of one field per line. A byte-order mark, blank lines before it, spaces after a `---` and
+  CRLF line ends are fine.
+- **harmless is stated, never assumed.** A `SKILL.md` that gives no field at all (no frontmatter, an
+  empty one, one with none of the fields `discover()` reads) loads as a skill that writes and must be
+  confirmed first, with one `event=skill_undeclared`. One line, `name: …`, is a frontmatter that was
+  read, and the two flags it leaves out are `False`.
+- to list the folders of an application that this refuses, or reads as undeclared, before it is
+  deployed: run `discover(root)` over each root with the `cogno_cortex` logger at WARNING, and look for
+  `skill_load_failed` and `skill_undeclared`.
 
 ## 4. Custom providers (shell / http / remote)
 

@@ -19,8 +19,12 @@ the manifest's default. Each is said in a WARNING (``event=skill_field_invalid``
 field and never its value.
 
 A folder that cannot be read at all (an encoding that is not UTF-8, a frontmatter that opens and
-never closes, a refused file) is not a skill with every default: ``discover`` reports it
-(``event=skill_load_failed``) and loads the others.
+never closes, that is not where the file starts, or that holds no field, a refused file) is not a
+skill with every default: ``discover`` reports it (``event=skill_load_failed``) and loads the others.
+
+A file with no frontmatter, an empty one, or one with no field this loader reads says nothing about
+what its tool does. Harmless is what an author states, in a frontmatter that was read; so that skill
+writes and must be confirmed first (``event=skill_undeclared``).
 """
 
 from __future__ import annotations
@@ -41,8 +45,14 @@ logger = logging.getLogger(__name__)
 
 #: The first ``---`` and the blank lines after it, all of them (the lookahead leaves one way to match).
 _OPENING = r"\A[\s\ufeff]*---\s*\n(?![^\S\n]*\n)"
-_OPENING_RE = re.compile(_OPENING)
-_FRONTMATTER_RE = re.compile(_OPENING + r"(.*?\n|)---\s*\n?(.*)\Z", re.DOTALL)
+_OPENING_RE = re.compile(r"\A[\s\ufeff]*---[^\S\n]*(?:\n|\Z)")
+#: Only a line of ``---`` and nothing else closes it: ``---- notes ----`` is a line of the frontmatter,
+#: and the fields after it count.
+_FRONTMATTER_RE = re.compile(_OPENING + r"(.*?\n|)---[^\S\n]*(?:\n|\Z)(.*)\Z", re.DOTALL)
+#: A field as a frontmatter writes one: the key first on its line, then ``:`` or ``=``.
+_FIELD_RE = re.compile(r"\s*['\"]?(\w[\w-]*)['\"]?\s*[:=]")
+_FLAGS = frozenset({"mutating", "destructive"})
+_FIELDS = _FLAGS | {"name", "description", "tags", "version", "provider", "priority"}
 _BOOL_TRUE = {"true", "yes", "1"}
 #: A line that gives a field a value, however its key is written: indented, quoted, in capitals, with
 #: ``=``, or with no value at all (``-`` before a lone word is an item of a list, not a field). A
@@ -106,6 +116,39 @@ def _find_tool_class(skill_dir: Path) -> Optional[Type[BaseTool]]:
     return None
 
 
+def _gives_a_field(line: str) -> bool:
+    """A line of a frontmatter that gives one of the fields this loader reads."""
+    field = _FIELD_RE.match(line)
+    return field is not None and field.group(1).lower() in _FIELDS
+
+
+def _gives_a_flag(line: str) -> bool:
+    """A line that gives one of the two policy flags, an item of a list (``- destructive: true``)
+    included."""
+    flag = _DECLARES_RE.match(line)
+    return flag is not None and (flag.group(1) or "").lower() in _FLAGS
+
+
+def _read_header(text: str) -> Optional[str]:
+    """The lines between the two ``---``; ``None`` when no line of the file gives a field.
+
+    Raises ``ValueError`` for a frontmatter that is there and cannot be read: it never closes, it
+    holds no field (a list, a sentence, ``{...}``), or it does not start the file (a title before it,
+    its first ``---`` missing). Ignoring it would lose the line that says the skill deletes."""
+    block = _FRONTMATTER_RE.match(text)
+    if block is None and _OPENING_RE.match(text):
+        raise ValueError("the frontmatter of SKILL.md opens and never closes")
+    header, rest = block.groups() if block else ("", text)
+    lines = [line for line in header.splitlines() if line.strip() and line.lstrip()[0] != "#"]
+    if any(map(_gives_a_field, lines)):
+        return header
+    if lines and not any(map(_FIELD_RE.match, lines)):
+        raise ValueError("the frontmatter of SKILL.md holds no field")
+    if any(_gives_a_field(line) or _gives_a_flag(line) for line in rest.splitlines()):
+        raise ValueError("the frontmatter of SKILL.md is not where the file starts")
+    return None
+
+
 def _invalid_field(skill_dir: Path, name: str, used: str) -> None:
     """Say that a field of one skill was not used as written: which skill, which field, what
     stands in its place. The value is the file's text and stays out."""
@@ -157,22 +200,25 @@ def load_skill_dir(skill_dir: Path) -> Optional[SkillManifest]:
     """Build a ``SkillManifest`` from one skill directory (needs a ``SKILL.md``).
 
     Raises what reading the file raises, and ``ValueError`` when it is not text or its frontmatter
-    opens and never closes: taken as "no frontmatter" it would lose every field, the ones that say
-    the skill writes included. :func:`discover` turns either into one skipped folder."""
+    is there and cannot be read (:func:`_read_header`). :func:`discover` turns either into one
+    skipped folder. A file that declares nothing loads as a skill to be confirmed first."""
     md = skill_dir / "SKILL.md"
     if not md.exists():
         return None
     text = md.read_text(encoding="utf-8-sig")
     if "\0" in text:
         raise ValueError("SKILL.md is not UTF-8 text")
-    block = _FRONTMATTER_RE.match(text)
-    if block is None and _OPENING_RE.match(text):
-        raise ValueError("the frontmatter of SKILL.md opens and never closes")
-    frontmatter = block.group(1) if block else ""
-    destructive = _declared_flag(frontmatter, "destructive", skill_dir)
-    mutating = _declared_flag(frontmatter, "mutating", skill_dir)
-    if destructive and mutating is False:
-        _invalid_field(skill_dir, "mutating", "true")     # the manifest's rule, said out loud
+    header = _read_header(text)
+    destructive: Optional[bool] = True
+    mutating: Optional[bool] = True
+    if header is None:
+        logger.warning("event=skill_undeclared skill=%s used=destructive",
+                       log_label(skill_dir.name))
+    else:
+        destructive = _declared_flag(header, "destructive", skill_dir)
+        mutating = _declared_flag(header, "mutating", skill_dir)
+        if destructive and mutating is False:
+            _invalid_field(skill_dir, "mutating", "true")     # the manifest's rule, said out loud
     meta, body = parse_frontmatter(text)
     tool_class = _find_tool_class(skill_dir)
     raw_tags = meta.get("tags", [])

@@ -16,6 +16,8 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   error=<ExceptionType>` when a skill `.py` fails to import (the loader skips it and continues);
   `event=skill_load_failed skill=<folder|-> error=<ExceptionType>` when a skill's folder could not
   be read (it is skipped, the others load). Never the exception's text, which may quote the file;
+  `event=skill_undeclared skill=<folder|-> used=destructive` when a `SKILL.md` gives no field at all
+  (the skill loads as one that writes and must be confirmed first);
   `event=skill_field_invalid skill=<folder|-> field=<field> used=<true|5|default>` when a
   `SKILL.md` field (`mutating`, `destructive`, `priority`, `name`, `description`, `version`,
   `provider`) could not be read and what stands in its place was used (never the value; the
@@ -46,7 +48,7 @@ This library follows the Cogno house rule: **libraries emit, the host configures
 ## What gets logged
 - `cogno_cortex.bus` — DEBUG `event=skill_invoked`.
 - `cogno_cortex.loader` — WARNING `event=skill_import_failed`, `event=skill_load_failed`,
-  `event=skill_field_invalid`.
+  `event=skill_undeclared`, `event=skill_field_invalid`.
 - `cogno_cortex.dispatcher` — WARNING `event=skill_result_invalid`.
 - `cogno_cortex.skills.consult_documents` — the four `consult_documents_*` WARNINGs
   above (six call sites): an exception TYPE or a width, never the question, a title or a

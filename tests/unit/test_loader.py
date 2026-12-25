@@ -286,20 +286,74 @@ def test_nothing_before_the_first_line_hides_the_fields(tmp_path, head):
     assert parse_frontmatter(head + _WRITER) == parse_frontmatter(_WRITER)
 
 
-@pytest.mark.parametrize("head", ["", "\ufeff"], ids=["plain", "byte-order mark"])
-def test_a_file_with_no_frontmatter_is_all_instructions(tmp_path, head):
-    d = _write_skill(tmp_path, "s")
-    (d / "SKILL.md").write_text(head + "Ask first.\n---\nThen act.", encoding="utf-8")
-    man = load_skill_dir(d)
-    assert (man.name, man.mutating) == ("s", False)
-    assert man.skill_instructions == "Ask first.\n---\nThen act."
+@pytest.mark.parametrize("text, body", [
+    ("Ask first.\n---\nThen act.", None), ("\ufeffAsk first.\n---\nThen act.", None),
+    ("# A title\n\nThis tool is destructive.\n- destructive\n", None), ("", None),
+    ("---\n---\nbody", "body"), ("---\n\n---\nbody", "body"), ("---\r\n---\r\nbody", "body"),
+    ("---\n# destructive: false\n---\nbody", "body"), ("---\ntitle: Eraser\n---\nbody", "body"),
+], ids=["no header", "no header, a mark", "a title and prose", "an empty file", "empty", "blank line",
+        "empty, CRLF", "only a comment", "no field of ours"])
+def test_a_file_that_declares_nothing_is_confirmed_first(tmp_path, caplog, text, body):
+    """All instructions, and no word on what the tool does. "Harmless" is an author's statement; a
+    file that states nothing cannot make it."""
+    (_write_skill(tmp_path, "s") / "SKILL.md").write_bytes(text.encode())
+    with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
+        [man] = discover(tmp_path)
+    assert (man.name, man.mutating, man.destructive) == ("s", True, True)
+    assert man.skill_instructions == (text.lstrip("\ufeff") if body is None else body)
+    assert [(r.levelno, r.getMessage()) for r in caplog.records] == [
+        (logging.WARNING, "event=skill_undeclared skill=s used=destructive")]
 
 
-def test_an_empty_frontmatter_is_not_an_unclosed_one(tmp_path):
-    d = _write_skill(tmp_path, "s")
-    (d / "SKILL.md").write_text("---\n---\nbody", encoding="utf-8")
-    man = load_skill_dir(d)
-    assert (man.name, man.mutating, man.skill_instructions) == ("s", False, "body")
+_FIELD_LINES = "name: eraser\ndescription: call Rui Tavares\ndestructive: true\n"
+_CLOSED = f"---\n{_FIELD_LINES}---\nbody"
+
+
+@pytest.mark.parametrize("text", [
+    f"# A title\n{_CLOSED}", f"Some text.\n\n{_CLOSED}", f"\ufeff# A title\n\n{_CLOSED}",
+    f"{_FIELD_LINES}---\nbody", f"\n\n{_FIELD_LINES}\nbody", f"-{_CLOSED}", f"--- yaml{_CLOSED[3:]}",
+    f"```yaml\n{_CLOSED}\n```", f"\u200b{_CLOSED}",
+    "# A title\n- destructive: true\n", "# A title\n---\nmutating = true\n---\nbody",
+    f"---\nNote: it deletes.\n---\n{_FIELD_LINES}---\nbody",
+    f"---\n{_FIELD_LINES}body", f"---\n{_FIELD_LINES}---- end\nbody", "---", "---\n", "---  ",
+    "---\n- name: eraser\n- destructive: true\n---\nbody", "---\n[destructive, mutating]\n---\nbody",
+    "---\n{name: eraser, destructive: true}\n---\nbody", "---\nIt is destructive.\n---\nbody",
+], ids=["title", "text", "mark and title", "no first fence", "no fence", "four dashes",
+        "a word on the fence", "inside a code block", "invisible character", "title and a flag",
+        "title and `=`", "a note first", "never closed", "closed by something else", "only a fence", "a fence line",
+        "a fence and spaces", "a list", "a flow list", "a flow mapping", "a sentence"])
+@pytest.mark.parametrize("newline", ["\n", "\r\n"], ids=["LF", "CRLF"])
+def test_a_header_that_cannot_be_read_refuses_the_file(tmp_path, caplog, text, newline):
+    """The header is there and says the tool deletes. Read as "no header", it was a harmless tool
+    and nothing in the log."""
+    skill = _write_skill(tmp_path, "s")
+    (skill / "SKILL.md").write_bytes(text.replace("\n", newline).encode())
+    with pytest.raises(ValueError, match=r"SKILL\.md") as refused:
+        load_skill_dir(skill)
+    assert "Rui" not in str(refused.value) and "eraser" not in str(refused.value)
+    _write_skill(tmp_path, "z_last")
+    with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
+        assert [m.name for m in discover(tmp_path)] == ["z_last"]
+    assert [(r.levelno, r.getMessage(), r.exc_info) for r in caplog.records] == [
+        (logging.WARNING, "event=skill_load_failed skill=s error=ValueError", None)]
+
+
+@pytest.mark.parametrize("text", [
+    _CLOSED, f"\ufeff{_CLOSED}", f"\n \n{_CLOSED}", f"---  \t\n{_FIELD_LINES}---  \nbody",
+    f"---\n{_FIELD_LINES}---", f"---\n\n{_FIELD_LINES}\n---\n\nbody",
+    "---\nname: eraser\n---- safety ----\ndestructive: true\n---\nbody",
+    "---\nname: eraser\n---x\ndestructive: true\n---\nbody",
+    "---\n  name: eraser\n  destructive: true\n---\nbody",
+], ids=["plain", "byte-order mark", "blank lines first", "spaces after the fences", "no body",
+        "blank lines inside", "a rule inside", "dashes and a word inside", "indented"])
+@pytest.mark.parametrize("newline", ["\n", "\r\n"], ids=["LF", "CRLF"])
+def test_a_header_in_its_place_is_read_to_its_end(tmp_path, caplog, text, newline):
+    skill = _write_skill(tmp_path, "eraser")
+    (skill / "SKILL.md").write_bytes(text.replace("\n", newline).encode())
+    with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
+        man = load_skill_dir(skill)
+    assert (man.name, man.mutating, man.destructive) == ("eraser", True, True)
+    assert man.skill_instructions in ("body", "") and caplog.records == []
 
 
 @pytest.mark.parametrize("raw, error", [

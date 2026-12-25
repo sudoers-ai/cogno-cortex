@@ -172,7 +172,38 @@ allowance in it (or in a wrapper) and raise `SearchQuotaExceeded` to refuse; bil
 site is reached, and the fetch refuses private addresses, odd ports, large or non-text responses
 and long redirect chains. The full contract is in [`WEB_TOOLS.md`](WEB_TOOLS.md).
 
-## 9. What stays yours
+## 9. `search_history` and `knowledge_search`
+
+```python
+from cogno_cortex import build_dispatcher
+from cogno_cortex.skills import knowledge_search, search_history
+
+history = build_dispatcher(
+    [search_history.HISTORY_MANIFEST],
+    metadata={search_history.META_SEARCHER: my_searcher,          # .search(scope, query, limit=…)
+              search_history.META_SCOPE: contact_scope})          # THIS contact's memories
+knowledge = build_dispatcher(
+    [knowledge_search.KNOWLEDGE_MANIFEST],
+    metadata={knowledge_search.META_LOOKUP: my_lookup,            # .around(scope, query, audience=…)
+              knowledge_search.META_SCOPE: business_scope,        # the graph everybody shares
+              knowledge_search.META_AUDIENCE: reader})            # AS WHOM it is read
+```
+
+Both are read-only and neither knows a store: `my_searcher` returns `HistoryHit`s and `my_lookup` a
+text already formatted for a prompt. The scope and the reader are never tool arguments, so the model
+cannot pick whose data is read.
+
+**Name the reader.** A graph shared by the whole business is built out of many contacts' private
+conversations. With no `META_AUDIENCE` the tool refuses to read; `""` is a valid reader, the
+narrowest one. What an audience means is the store's.
+
+**A second path beside the lookup** (`META_SHADOW`, a `KnowledgeShadowPort`) is optional. It starts
+in parallel, the turn waits for it at most until its `ceiling_s` counted from the start, and
+`settle` tells it what the lookup returned, so a new way of searching is measured on real questions
+while the old one answers. When its decision carries an `_answer`
+(`{"text": …, "whole": bool}`) that text is the answer, and the lookup is the fallback.
+
+## 10. What stays yours
 
 Concrete skills (the product), shell/http/remote providers, persona selection
 (`cogno-persona`), RBAC, metering, MCP transport. cortex is the framework; you bring

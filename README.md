@@ -118,6 +118,8 @@ as an injected parameter. Nothing under `cogno_cortex.skills` is imported by `im
 | `consult_documents` | `documents` (pulls `cogno-engram`) | searches a `cogno_engram.DocumentStore`: passages with provenance, or an honest "nothing relevant"; with a budget, reads a document WHOLE (#13) |
 | `web_search` | none | searches the public web through a `SearchProvider` the host injects (title, URL, snippet per hit); refuses a query that carries personal data before the provider is called |
 | `web_fetch` | `web` (`httpx`, `trafilatura`) | downloads ONE public page and returns its main text, behind SSRF guards (public addresses only, pinned connection, ≤3 redirects, 2 MB, 10 s, HTML/plain text only) and the same personal-data refusal |
+| `search_history` | none | searches what THIS contact said before through a `HistorySearcher` the host injects: one dated line per hit, or an honest "nothing found" |
+| `knowledge_search` | none | looks up the relations the business has recorded through a `KnowledgeLookup` the host injects, read AS the reader the host names; refuses to read when no reader is named |
 
 ```bash
 pip install "cogno-cortex[documents]"
@@ -174,6 +176,11 @@ search provider and its key, the allowance (raise `SearchQuotaExceeded`), the ca
 the record list. Wiring: [`docs/HOST_INTEGRATION.md`](docs/HOST_INTEGRATION.md) § 8; contract:
 [`docs/WEB_TOOLS.md`](docs/WEB_TOOLS.md).
 
+`search_history` and `knowledge_search` are the pull half of a memory whose push half is the recall
+a prompt is built with: the executor can go and look before it says there is no record. The model
+fills a query; whose history, which graph and which reader come from the host. Wiring:
+[`docs/HOST_INTEGRATION.md`](docs/HOST_INTEGRATION.md) § 9.
+
 ## What stays at the host
 
 The concrete skills (shell/browser/...), the web search PROVIDER, shell/http/remote **providers**
@@ -219,7 +226,8 @@ Every `.md` of this repository.
 
 - [`docs/HOST_INTEGRATION.md`](docs/HOST_INTEGRATION.md) — how a host wires cortex: the pieces,
   the per-turn flow, how a skill becomes a tool, custom providers, composing with MCP and native
-  tools, feedback and metering, § 7, `consult_documents`, and § 8, the web skills.
+  tools, feedback and metering, § 7, `consult_documents`, § 8, the web skills, and § 9, the two
+  memory skills.
 - [`docs/CONSULT_DOCUMENTS.md`](docs/CONSULT_DOCUMENTS.md) — the full contract of the documents
   skill: the two gates, the description, the two fused searches, the floors and their one
   exception, reading a document whole, «did you mean…?» over a negative, what the executor reads,

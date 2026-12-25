@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Added
+
+- **`search_history`** (`cogno_cortex.skills.search_history`, no extra): the executor searches what
+  THIS contact said before, through a `HistorySearcher` the host injects. One dated line per hit, at
+  most 8, or an explicit "nothing found"; a failed lookup never reads as "nothing on record".
+- **`knowledge_search`** (`cogno_cortex.skills.knowledge_search`, no extra): the executor looks up the
+  relations the business has recorded, through a `KnowledgeLookup` the host injects and AS the reader
+  the host names (`META_AUDIENCE`); with no reader it refuses to read. An optional second path
+  (`KnowledgeShadowPort`) runs in parallel to be measured, within a ceiling, and changes the answer
+  only when it brings one.
+- The model fills neither the scope nor the reader. The schemas and the answers a model reads are
+  pinned by digest in `tests/unit/test_search_history.py` and `tests/unit/test_knowledge_search.py`.
+  Wiring: `docs/HOST_INTEGRATION.md` § 9.
+
 ### Added (off by default)
 
 - **`DocumentsAccess.candidates` and `shown`** — `consult_documents` can choose the passages it

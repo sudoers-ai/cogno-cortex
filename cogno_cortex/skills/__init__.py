@@ -17,4 +17,8 @@ here is the moment its extra becomes a requirement).
   host injects (no extra: the provider, its key and its allowance are the host's).
 * :mod:`cogno_cortex.skills.web_fetch` — download ONE public page, behind the SSRF and
   personal-data guards, and return its main text (extra ``web``).
+* :mod:`cogno_cortex.skills.search_history` — search what THIS contact said before, through a
+  ``HistorySearcher`` the host injects (no extra).
+* :mod:`cogno_cortex.skills.knowledge_search` — look up the relations the business has recorded,
+  through a ``KnowledgeLookup`` the host injects, read as the reader the host names (no extra).
 """

@@ -198,8 +198,8 @@ async def test_the_tokenizer_is_the_callers_and_can_be_read_back(catalog):
 
 
 def test_the_words_of_a_text_are_the_folds():
-    assert tokenizer(fold)("Reparação, em 3 dias: R2-D2 é ok") == [
-        "reparacao", "em", "dias", "r2", "d2", "ok"]
+    assert tokenizer(fold)("Reparação, em 3 dias: R2-B7 é ok") == [
+        "reparacao", "em", "dias", "r2", "b7", "ok"]
     assert tokenizer(str.casefold)("Keep IT") == ["keep", "it"]
     seen = []
     tokenizer(lambda text: seen.append(text) or text)("abc")  # type: ignore[func-returns-value]

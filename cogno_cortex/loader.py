@@ -8,7 +8,13 @@ a ``BaseTool`` subclass. ``discover`` scans a root for such directories and retu
 registry + bus. The XDG/builtins hardcoded paths of the parent are dropped — the
 host passes the directories it wants.
 
-Frontmatter parsing mirrors cogno-persona's loader (simple ``key: value`` + ``- list``).
+Frontmatter parsing mirrors cogno-persona's loader (simple ``key: value`` + ``- list``). It has no
+comments: what follows a value on its line is part of the value.
+
+A value that cannot be read costs its own skill that one field, never the others their discovery,
+and never in the permissive direction: ``mutating`` is ``False`` for the word ``false`` alone, and
+any other value is a skill that writes; an unreadable ``priority`` is the manifest's default. Both
+are said in a WARNING (``event=skill_field_invalid``) that names the field and never its value.
 """
 
 from __future__ import annotations
@@ -29,6 +35,8 @@ logger = logging.getLogger(__name__)
 
 _FRONTMATTER_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*\n?(.*)\Z", re.DOTALL)
 _BOOL_TRUE = {"true", "yes", "1"}
+_PRIORITY_RE = re.compile(r"[+-]?[0-9]{1,9}")
+_PLAIN_NAME_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
 
 def parse_frontmatter(text: str) -> tuple[dict, str]:
@@ -77,6 +85,38 @@ def _find_tool_class(skill_dir: Path) -> Optional[Type[BaseTool]]:
     return None
 
 
+def _invalid_field(skill_dir: Path, name: str, used: str) -> None:
+    """Say that a field of one skill was not used as written: which skill, which field, what
+    stands in its place. The value is the file's text and stays out; the folder's name goes in only
+    when it is a plain identifier, so it can hold neither a sentence nor a second line."""
+    label = skill_dir.name if _PLAIN_NAME_RE.fullmatch(skill_dir.name) else "-"
+    logger.warning("event=skill_field_invalid skill=%s field=%s used=%s", label, name, used)
+
+
+def _declared_mutating(meta: dict, skill_dir: Path) -> bool:
+    """Does the skill write? Absent → the manifest's default. ``False`` is the permissive answer (it
+    keeps the tool on the table while writes are masked), so only the word ``false`` gives it."""
+    if "mutating" not in meta:
+        return SkillManifest.mutating
+    value = str(meta["mutating"]).lower()
+    if value == "false":
+        return False
+    if value not in _BOOL_TRUE:
+        _invalid_field(skill_dir, "mutating", "true")
+    return True
+
+
+def _declared_priority(meta: dict, skill_dir: Path) -> int:
+    """The ranking tie-breaker: a whole number in plain digits, or the manifest's default."""
+    if "priority" not in meta:
+        return SkillManifest.priority
+    value = str(meta["priority"])
+    if _PRIORITY_RE.fullmatch(value):
+        return int(value)
+    _invalid_field(skill_dir, "priority", str(SkillManifest.priority))
+    return SkillManifest.priority
+
+
 def load_skill_dir(skill_dir: Path) -> Optional[SkillManifest]:
     """Build a ``SkillManifest`` from one skill directory (needs a ``SKILL.md``)."""
     md = skill_dir / "SKILL.md"
@@ -96,8 +136,8 @@ def load_skill_dir(skill_dir: Path) -> Optional[SkillManifest]:
         tags=tags,
         version=meta.get("version", "0.1.0"),
         provider_type=meta.get("provider", "local"),
-        priority=int(meta.get("priority", 5)),
-        mutating=str(meta.get("mutating", "false")).lower() in _BOOL_TRUE,
+        priority=_declared_priority(meta, skill_dir),
+        mutating=_declared_mutating(meta, skill_dir),
         destructive=str(meta.get("destructive", "false")).lower() in _BOOL_TRUE,
         tool_class=tool_class,
         skill_instructions=body,

@@ -1,5 +1,6 @@
 """Loader: frontmatter parsing + on-disk skill discovery + register_all."""
 
+import logging
 from pathlib import Path
 
 import pytest
@@ -125,3 +126,72 @@ async def test_discovered_skill_executes(skill_root):
     tool = man.tool_class(who="Ana")
     res = await tool.run(ToolContext())
     assert res.payload == "hello Ana"
+
+
+# ── a value the loader cannot read ────────────────────────────────────
+
+
+def _write_skill(root: Path, folder: str, *lines: str) -> Path:
+    d = root / folder
+    d.mkdir()
+    (d / "SKILL.md").write_text("\n".join(["---", f"name: {folder}", *lines, "---", "body"]),
+                                encoding="utf-8")
+    return d
+
+
+@pytest.mark.parametrize("value", [
+    "on", "sim", "true  # it writes", "false  # it only reads", "no", "0", "off", "falso", "None",
+    "yes", "1", "TRUE", "", "falsefalse", "false,",
+])
+def test_a_mutating_value_that_is_not_false_counts_as_writing(tmp_path, value):
+    """Read-only is the permissive answer: it keeps a tool on the table when writes are masked. So
+    only one spelling gives it, and every other is a skill that writes."""
+    assert load_skill_dir(_write_skill(tmp_path, "s", f"mutating: {value}")).mutating is True
+
+
+@pytest.mark.parametrize("line", ["mutating: false", "mutating: False", "mutating: FALSE",
+                                  "mutating: 'false'", "mutating:   false  "])
+def test_only_false_declares_a_read_only_skill(tmp_path, line):
+    assert load_skill_dir(_write_skill(tmp_path, "s", line)).mutating is False
+
+
+def test_a_skill_that_declares_nothing_keeps_the_manifests_default(tmp_path):
+    man = load_skill_dir(_write_skill(tmp_path, "s"))
+    assert man.mutating is False and man.priority == 5
+
+
+@pytest.mark.parametrize("value", ["high", "", "5.5", "7  # first", "1_000", "٧", "9" * 5000, "nan",
+                                   "--3"],
+                         ids=["word", "empty", "fraction", "comment", "underscore", "other digits",
+                              "huge", "nan", "two signs"])
+def test_an_unreadable_priority_costs_that_skill_its_priority_and_nothing_else(tmp_path, value):
+    """One bad line used to raise out of ``discover`` and take every other skill with it."""
+    _write_skill(tmp_path, "a_first", "priority: 8")
+    _write_skill(tmp_path, "b_broken", f"priority: {value}", "mutating: true", "tags: x, y")
+    _write_skill(tmp_path, "c_last", "priority: -2")
+    found = {m.name: m for m in discover(tmp_path)}
+    assert {n: m.priority for n, m in found.items()} == {"a_first": 8, "b_broken": 5, "c_last": -2}
+    assert found["b_broken"].mutating is True and found["b_broken"].tags == ["x", "y"]
+
+
+def test_the_log_names_the_field_and_the_folder_and_never_the_value(tmp_path, caplog):
+    _write_skill(tmp_path, "agenda", "priority: call Rui Tavares", "mutating: ask Rui Tavares")
+    odd = _write_skill(tmp_path, "s\nanother line", "priority: high")
+    _write_skill(tmp_path, "fine", "priority: 3", "mutating: false")
+    with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
+        discover(tmp_path)
+    lines = sorted(r.getMessage() for r in caplog.records)
+    assert lines == [
+        "event=skill_field_invalid skill=- field=priority used=5",
+        "event=skill_field_invalid skill=agenda field=mutating used=true",
+        "event=skill_field_invalid skill=agenda field=priority used=5",
+    ]
+    assert odd.is_dir() and all(r.levelno == logging.WARNING for r in caplog.records)
+
+
+def test_the_accepted_spellings_of_writing_are_not_reported(tmp_path, caplog):
+    for i, value in enumerate(("true", "True", "yes", "1", "false")):
+        _write_skill(tmp_path, f"s{i}", f"mutating: {value}")
+    with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
+        assert [m.mutating for m in discover(tmp_path)] == [True, True, True, True, False]
+    assert caplog.records == []

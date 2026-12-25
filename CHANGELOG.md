@@ -43,6 +43,14 @@
   `needs_confirmation=True` (it ran, and committed nothing) came back with `side_effect=True`. It is
   `False` now; `needs_confirmation`, the payload and `is_mutating` are what they were, and the
   confirmed call reports its write as before.
+- **`discover()` reads an unclear `mutating` as a skill that writes.** Only the word `false` (any case)
+  declares a read-only skill. `on`, an empty value, a word in another language or a value with a comment
+  after it used to be read as `false`; so did `no` and `0`. A skill with no `mutating` line keeps the
+  manifest's default, `False`.
+- **An unreadable `priority` no longer stops the discovery.** It raised out of `discover()` and no skill
+  of the folder was loaded. That skill gets the default, and the others load.
+- A field that could not be read is logged as `event=skill_field_invalid`, with the field's name and
+  never its value.
 
 ### Added (off by default)
 

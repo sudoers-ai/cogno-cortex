@@ -14,6 +14,9 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   `ToolResult(ok=False)`. The host decides how to surface failures.
 - **WARNING** — recoverable issues only: `event=skill_import_failed` when a skill
   `.py` fails to import (the loader skips it and continues);
+  `event=skill_field_invalid skill=<folder|-> field=<mutating|priority> used=<true|5>` when a
+  `SKILL.md` field could not be read and what stands in its place was used (never the value; the
+  folder's name only when it is a plain identifier);
   `event=consult_documents_embed_unavailable error=<ExceptionType|width>` when the
   question could not be embedded (the search degrades to words);
   `event=consult_documents_search_failed error=<ExceptionType>` when the document
@@ -37,7 +40,7 @@ This library follows the Cogno house rule: **libraries emit, the host configures
 
 ## What gets logged
 - `cogno_cortex.bus` — DEBUG `event=skill_invoked`.
-- `cogno_cortex.loader` — WARNING `event=skill_import_failed`.
+- `cogno_cortex.loader` — WARNING `event=skill_import_failed`, `event=skill_field_invalid`.
 - `cogno_cortex.skills.consult_documents` — the four `consult_documents_*` WARNINGs
   above (six call sites): an exception TYPE or a width, never the question, a title or a
   passage.

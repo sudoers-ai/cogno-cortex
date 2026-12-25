@@ -52,7 +52,8 @@ class MathTool(BaseTool):
 
 Pair it with a `SKILL.md` (frontmatter: `name`, `description`, `tags`, `priority`,
 `mutating`, `destructive` + operational instructions in the body) in a directory,
-and `discover()` loads it.
+and `discover()` loads it. `mutating: false`, or no `mutating` line, is a read-only skill;
+any other value is a skill that writes.
 
 ## Wire it to the EGO
 

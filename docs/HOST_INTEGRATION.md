@@ -50,6 +50,10 @@ Build the dispatcher per turn (cheap) so `names`/`metadata` reflect the current 
 - policy: `is_mutating` / `requires_confirmation` read the manifest flags, so the
   EGO read-only mask and confirmation gate apply to skills (an unknown name is
   treated conservatively: assumed mutating, no confirmation).
+- `discover()` reads `mutating` as read-only for the word `false` alone (any case): `no`, `off`,
+  an empty value or a value with a comment after it is a skill that writes. An unreadable
+  `priority` becomes the default. Each is one `event=skill_field_invalid` in the log, and the
+  other skills load as usual.
 
 ## 4. Custom providers (shell / http / remote)
 

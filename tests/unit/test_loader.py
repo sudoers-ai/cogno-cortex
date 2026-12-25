@@ -269,3 +269,87 @@ def test_the_log_of_a_flag_names_the_field_and_the_folder_only(tmp_path, caplog)
         "event=skill_field_invalid skill=plain field=mutating used=true",
     ]
     assert all(m.mutating and m.destructive for m in found.values()) and len(found) == 4
+
+
+# ── a folder the loader cannot read ───────────────────────────────────
+
+_WRITER = "---\nname: writer\nmutating: true\n---\nbody"
+
+
+@pytest.mark.parametrize("head", ["\ufeff", "\n\n", "\ufeff\n \n", "\ufeff\ufeff"],
+                         ids=["byte-order mark", "blank lines", "both", "two marks"])
+def test_nothing_before_the_first_line_hides_the_fields(tmp_path, head):
+    d = _write_skill(tmp_path, "s")
+    (d / "SKILL.md").write_text(head + _WRITER, encoding="utf-8")
+    man = load_skill_dir(d)
+    assert (man.name, man.mutating, man.skill_instructions) == ("writer", True, "body")
+    assert parse_frontmatter(head + _WRITER) == parse_frontmatter(_WRITER)
+
+
+@pytest.mark.parametrize("head", ["", "\ufeff"], ids=["plain", "byte-order mark"])
+def test_a_file_with_no_frontmatter_is_all_instructions(tmp_path, head):
+    d = _write_skill(tmp_path, "s")
+    (d / "SKILL.md").write_text(head + "Ask first.\n---\nThen act.", encoding="utf-8")
+    man = load_skill_dir(d)
+    assert (man.name, man.mutating) == ("s", False)
+    assert man.skill_instructions == "Ask first.\n---\nThen act."
+
+
+def test_an_empty_frontmatter_is_not_an_unclosed_one(tmp_path):
+    d = _write_skill(tmp_path, "s")
+    (d / "SKILL.md").write_text("---\n---\nbody", encoding="utf-8")
+    man = load_skill_dir(d)
+    assert (man.name, man.mutating, man.skill_instructions) == ("s", False, "body")
+
+
+@pytest.mark.parametrize("raw, error", [
+    (_WRITER.replace("body", "ação").encode("latin-1"), "UnicodeDecodeError"),
+    (_WRITER.encode("utf-16"), "UnicodeDecodeError"),
+    (_WRITER.encode("utf-16-le"), "ValueError"),
+    (b"---\nname: writer\nmutating: true\nbody", "ValueError"),
+], ids=["latin-1", "utf-16", "utf-16 with no mark", "never closed"])
+def test_one_unreadable_folder_is_reported_and_the_others_load(tmp_path, caplog, raw, error):
+    _write_skill(tmp_path, "a_first")
+    (_write_skill(tmp_path, "b_broken") / "SKILL.md").write_bytes(raw)
+    (tmp_path / "c_folder" / "SKILL.md").mkdir(parents=True)
+    _write_skill(tmp_path, "d_last", "mutating: true")
+    with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
+        found = discover(tmp_path)
+    assert [(m.name, m.mutating) for m in found] == [("a_first", False), ("d_last", True)]
+    assert [r.getMessage() for r in caplog.records] == [
+        f"event=skill_load_failed skill=b_broken error={error}",
+        "event=skill_load_failed skill=c_folder error=IsADirectoryError",
+    ]
+    assert all(r.exc_info is None and r.levelno == logging.WARNING for r in caplog.records)
+
+
+@pytest.mark.parametrize("code, error", [
+    ("raise RuntimeError('call Rui Tavares')", "RuntimeError"),
+    ("import sys; sys.exit('call Rui Tavares')", "SystemExit"),
+    ("Rui Tavares", "SyntaxError"),
+], ids=["raises", "exits", "is not Python"])
+def test_a_skill_file_that_fails_is_logged_by_its_kind_and_not_by_its_text(tmp_path, caplog, code,
+                                                                          error):
+    (_write_skill(tmp_path, "broken") / "bad.py").write_text(code, encoding="utf-8")
+    (_write_skill(tmp_path, "odd") / "call Rui.py").write_text(code, encoding="utf-8")
+    _write_skill(tmp_path, "z_last")
+    with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
+        assert [m.name for m in discover(tmp_path)] == ["broken", "odd", "z_last"]
+    assert [r.getMessage() for r in caplog.records] == [
+        f"event=skill_import_failed file=bad.py error={error}",
+        f"event=skill_import_failed file=- error={error}",
+    ]
+
+
+def test_a_list_where_a_name_goes_costs_that_field_and_the_skills_still_register(tmp_path, caplog):
+    """A list cannot be a registry key: it used to load, and then to stop ``register_all``."""
+    _write_skill(tmp_path, "listed", "name:", "  - one", "  - two", "description:", "version:")
+    _write_skill(tmp_path, "other")
+    with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
+        found = discover(tmp_path)
+    assert [r.getMessage() for r in caplog.records] == [
+        "event=skill_field_invalid skill=listed field=name used=default"]
+    assert [(m.name, m.description, m.version) for m in found] == [("listed", "", "0.1.0"),
+                                                                   ("other", "", "0.1.0")]
+    assert [s["function"]["name"] for s in build_dispatcher(found).tools_schema()] == ["listed",
+                                                                                      "other"]

@@ -72,6 +72,8 @@ Build the dispatcher per turn (cheap) so `names`/`metadata` reflect the current 
   way the parser does not read (indented, quoted, with `=`) is not. An unreadable `priority`
   becomes the default. Each is one `event=skill_field_invalid` in the log, and the other skills
   load as usual.
+- a folder whose `SKILL.md` cannot be read (not UTF-8, a frontmatter that never closes) is
+  skipped with one `event=skill_load_failed`, and the others load. `load_skill_dir` raises.
 
 ## 4. Custom providers (shell / http / remote)
 

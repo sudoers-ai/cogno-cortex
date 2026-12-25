@@ -52,6 +52,13 @@
   so a skill that wrote and answered with the text `"false"` was off the commit record. A value that is
   not a boolean is no promise now: the call is not a question, a skill that writes counts as having
   written, and one `event=skill_result_invalid` names the field.
+- **One unreadable skill folder no longer stops the discovery, or hides what it declares.** A
+  `SKILL.md` that is not UTF-8 raised out of `discover()`; one whose frontmatter opens and never closes
+  loaded as a skill that declares nothing. Both are skipped now, with one `event=skill_load_failed`. A
+  byte-order mark or blank lines before the first `---` no longer hide the fields. A list where one
+  line of text goes (`name`, `description`, `version`, `provider`) is that field's default.
+- `event=skill_import_failed` carries the exception's class. It carried its text, which may quote the
+  file. A skill file that calls `sys.exit()` when imported is reported like any other that fails.
 - **A skill that only asked reports no write.** `CortexDispatcher.execute` copied the manifest's
   `mutating` onto the result of every successful call, so a skill that returned
   `needs_confirmation=True` (it ran, and committed nothing) came back with `side_effect=True`. It is

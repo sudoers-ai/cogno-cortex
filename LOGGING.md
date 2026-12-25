@@ -18,6 +18,8 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   be read (it is skipped, the others load). Never the exception's text, which may quote the file;
   `event=skill_undeclared skill=<folder|-> used=destructive` when a `SKILL.md` gives no field at all
   (the skill loads as one that writes and must be confirmed first);
+  `event=skill_name_repeated name_sha=<16 hex> count=<n>` when `n` skills came with one name (they are
+  refused; against a skill registered before, the later one is);
   `event=skill_field_invalid skill=<folder|-> field=<field> used=<true|5|default>` when a
   `SKILL.md` field (`mutating`, `destructive`, `priority`, `name`, `description`, `version`,
   `provider`) could not be read and what stands in its place was used (never the value; the
@@ -48,7 +50,7 @@ This library follows the Cogno house rule: **libraries emit, the host configures
 ## What gets logged
 - `cogno_cortex.bus` — DEBUG `event=skill_invoked`.
 - `cogno_cortex.loader` — WARNING `event=skill_import_failed`, `event=skill_load_failed`,
-  `event=skill_undeclared`, `event=skill_field_invalid`.
+  `event=skill_undeclared`, `event=skill_name_repeated`, `event=skill_field_invalid`.
 - `cogno_cortex.dispatcher` — WARNING `event=skill_result_invalid`.
 - `cogno_cortex.skills.consult_documents` — the four `consult_documents_*` WARNINGs
   above (six call sites): an exception TYPE or a width, never the question, a title or a
@@ -79,7 +81,8 @@ row it could not draw. A host that catches it logs the exception's type.
 
 `query_sha` is 16 hex characters of SHA-256 over the normalised query: de-identification, not
 secrecy — a reader who guesses a query can confirm the guess. That is why a query refused for
-personal data is never digested.
+personal data is never digested. `name_sha` is the same digest over a skill's name as names are
+compared: NFKC, characters that do not show dropped, trimmed, case-folded.
 
 Skill arguments, payloads and prompt bodies are **never** logged (only the skill
 name, provider label, and status). Token usage rides on `SkillResult.usage`, not in

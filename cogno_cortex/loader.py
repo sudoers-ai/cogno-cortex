@@ -25,14 +25,20 @@ skill with every default: ``discover`` reports it (``event=skill_load_failed``) 
 A file with no frontmatter, an empty one, or one with no field this loader reads says nothing about
 what its tool does. Harmless is what an author states, in a frontmatter that was read; so that skill
 writes and must be confirmed first (``event=skill_undeclared``).
+
+A name speaks for ONE skill. Two skills of one name, in one folder or in one list, are both refused
+(``event=skill_name_repeated``): the model, the policy question and a provider that runs a skill by its
+name know nothing but the name, so the harmless declaration of one would answer for the other.
 """
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import inspect
 import logging
 import re
+import unicodedata
 from pathlib import Path
 from typing import Optional, Type
 
@@ -243,11 +249,56 @@ def load_skill_dir(skill_dir: Path) -> Optional[SkillManifest]:
     )
 
 
+def _spoken(name: str) -> str:
+    """A name as a model or a person tells it from another one: capitals, the spaces around it and
+    characters that do not show make no difference."""
+    shown = "".join(c for c in unicodedata.normalize("NFKC", name) if c.isprintable())
+    return shown.strip().casefold()
+
+
+def _name_repeated(name: str, count: int) -> None:
+    """Say that ``count`` skills came with one name: its digest, never the name."""
+    logger.warning("event=skill_name_repeated name_sha=%s count=%d",
+                   hashlib.sha256(_spoken(name).encode("utf-8")).hexdigest()[:16], count)
+
+
+def _one_per_name(manifests: list[SkillManifest]) -> list[SkillManifest]:
+    """The manifests whose name is theirs alone, in the order they came (one object listed twice is
+    one skill). Those that share a name are ALL refused: keeping the first, or the last, would let the
+    order of the folders choose which declaration is believed."""
+    by_name: dict[str, list[SkillManifest]] = {}
+    for man in manifests:
+        group = by_name.setdefault(_spoken(man.name), [])
+        if not any(man is other for other in group):
+            group.append(man)
+    for group in by_name.values():
+        if len(group) > 1:
+            _name_repeated(group[0].name, len(group))
+    return [group[0] for group in by_name.values() if len(group) == 1]
+
+
+def _takes_over(new: SkillManifest, held: SkillManifest) -> bool:
+    """May ``new`` replace the skill registered under its name? Yes when it is that skill again: the
+    same folder read again, or a manifest built in code and no more permissive than before. Another
+    skill takes the name only by being the stricter of the two, and spelled alike: under another
+    spelling it would not replace, it would stand beside it."""
+    if new is held:
+        return True
+    if new.name != held.name:
+        return False
+    source, held_source = new.metadata.get("source_dir"), held.metadata.get("source_dir")
+    if source and source == held_source:
+        return True
+    policy, held_policy = (new.destructive, new.mutating), (held.destructive, held.mutating)
+    return policy >= held_policy if source == held_source else policy > held_policy
+
+
 def discover(root: Path | str) -> list[SkillManifest]:
     """Discover all skills under ``root`` (each immediate subdir with a ``SKILL.md``).
 
     A folder that cannot be read costs itself alone: one WARNING with the kind of failure (never
-    its text, which may quote the file), and the others load."""
+    its text, which may quote the file), and the others load. Folders that give one name between
+    them are all left out, with one WARNING for the name."""
     root = Path(root)
     manifests: list[SkillManifest] = []
     if not root.is_dir():
@@ -261,13 +312,23 @@ def discover(root: Path | str) -> list[SkillManifest]:
             continue
         if man is not None:
             manifests.append(man)
-    return manifests
+    return _one_per_name(manifests)
 
 
 def register_all(
     manifests: list[SkillManifest], registry: SkillRegistry, bus: SkillBus,
 ) -> None:
-    """Register every manifest in both the registry (ranking) and the bus (dispatch)."""
-    for man in manifests:
+    """Register every manifest in both the registry (ranking) and the bus (dispatch).
+
+    Manifests of ``manifests`` that share a name are all refused, as in :func:`discover` (two roots
+    joined in one list repeat a name too). One whose name was registered before replaces it only when
+    it is the same skill again, or the stricter of the two; otherwise it is refused, and the one that
+    was there stays. Each refusal is one ``event=skill_name_repeated``."""
+    for man in _one_per_name(manifests):
+        there = [*registry.manifests, bus.get_manifest(man.name)]
+        if not all(_takes_over(man, held) for held in there
+                   if held is not None and _spoken(held.name) == _spoken(man.name)):
+            _name_repeated(man.name, 2)
+            continue
         registry.register(man)
         bus.register_manifest(man)

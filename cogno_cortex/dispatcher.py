@@ -60,6 +60,18 @@ class CortexDispatcher:
     def _manifest(self, name: str):
         return self._registry.get(name)
 
+    def _registered(self, name: str) -> list[SkillManifest]:
+        """Every manifest that speaks for ``name``: the one the model is shown (registry) and the
+        one that RUNS (bus). ``register_all`` makes them one object. Where a caller registered them
+        apart, a skill writes, or must be confirmed, as soon as one of the two says so."""
+        found = (self._manifest(name), self._bus.get_manifest(name))
+        return [m for m in found if m is not None]
+
+    def _writes(self, name: str) -> bool:
+        """The kind of tool ``name`` is, for the policy question and for the result of a call. A
+        name the registry does not know is taken to write, run or not."""
+        return self._manifest(name) is None or any(m.mutating for m in self._registered(name))
+
     def tools_schema(self) -> list[dict]:
         schemas = []
         for name in self._names:
@@ -76,8 +88,7 @@ class CortexDispatcher:
         except SkillNotFoundError:
             # hallucinated / unknown tool name → recoverable, EGO self-corrects
             return ToolResult(output="", ok=False, error=f"unknown tool: {name}")
-        manifest = self._manifest(name)
-        mutating = bool(manifest.mutating) if manifest else False
+        mutating = self._writes(name)
         # Pure transport: the skill's promise travels, this layer decides nothing about it.
         asks = bool(result.needs_confirmation)
         if result.ok:
@@ -97,12 +108,10 @@ class CortexDispatcher:
 
     # ── ToolPolicyDispatcher ──────────────────────────────────────────────
     def is_mutating(self, name: str) -> bool:
-        m = self._manifest(name)
-        return bool(m.mutating) if m else True  # unknown → conservative (masked read-only)
+        return self._writes(name)       # unknown → conservative (masked read-only)
 
     def requires_confirmation(self, name: str) -> bool:
-        m = self._manifest(name)
-        return bool(m.destructive) if m else False
+        return any(m.destructive for m in self._registered(name))
 
 
 def build_dispatcher(

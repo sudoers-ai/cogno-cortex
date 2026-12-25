@@ -1,5 +1,8 @@
 """SkillManifest / SkillResult contracts + BaseTool / BasePromptTool."""
 
+import copy
+from dataclasses import replace
+from itertools import product
 
 from cogno_cortex import BasePromptTool, BaseTool, SkillManifest, SkillResult, ToolContext
 
@@ -26,6 +29,28 @@ def test_skill_result_ok():
 def test_manifest_policy_flags_default_safe():
     m = SkillManifest(name="x")
     assert m.mutating is False and m.destructive is False
+
+
+#: What a caller may put in a policy flag, by the kind of value. Only ``False`` itself says no.
+_VALUES = (False, True, None, 0, 1, 0.0, "", "false", "true", "no", "sim", [], ["false"], {}, object())
+
+
+def test_a_policy_flag_is_a_bool_and_destructive_implies_mutating():
+    """Every value against every value, through each way a manifest gets its flags: the constructor,
+    the two orders of assignment, and a copy with one flag replaced."""
+    for m, d in product(_VALUES, _VALUES):
+        built = SkillManifest(name="x", mutating=m, destructive=d)
+        one, other = SkillManifest(name="x"), SkillManifest(name="x")
+        one.mutating, one.destructive = m, d
+        other.destructive, other.mutating = d, m
+        copied = replace(replace(SkillManifest(name="x"), destructive=d), mutating=m)
+        want = (m is not False or d is not False, d is not False)
+        for manifest in (built, one, other, copied, copy.deepcopy(built)):
+            got = (manifest.mutating, manifest.destructive)
+            assert got == want and all(type(flag) is bool for flag in got), (m, d, got)
+    only = SkillManifest(name="x", destructive=True)
+    only.destructive = False
+    assert (only.mutating, only.destructive) == (True, False), "a write is taken back by its own line"
 
 
 async def test_base_tool_runs(math_tool_cls):

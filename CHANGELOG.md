@@ -38,6 +38,16 @@
 
 ### Fixed
 
+- **A destructive skill is a skill that writes.** `SkillManifest` sets `mutating` with `destructive`,
+  on every assignment, and holds both as a `bool` of which only `False` itself is `False`. A skill
+  declared `destructive` and nothing else was classified as a read: its confirmed call was missing from
+  the turn's commit record.
+- **`discover()` reads `destructive` as it reads `mutating`.** `sim`, `on`, an empty value or a value
+  with a comment after it used to be read as "needs no confirmation", with nothing in the log. Any
+  value but `false` asks first now, and so does a key the parser does not read (indented, quoted,
+  written with `=`) or a second line that contradicts the first.
+- **`CortexDispatcher` reads the policy of the skill that RUNS too.** A skill registered in the bus and
+  not in the registry ran with `side_effect=False` and no confirmation, whatever its manifest said.
 - **A skill that only asked reports no write.** `CortexDispatcher.execute` copied the manifest's
   `mutating` onto the result of every successful call, so a skill that returned
   `needs_confirmation=True` (it ran, and committed nothing) came back with `side_effect=True`. It is

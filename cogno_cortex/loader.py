@@ -9,12 +9,14 @@ registry + bus. The XDG/builtins hardcoded paths of the parent are dropped — t
 host passes the directories it wants.
 
 Frontmatter parsing mirrors cogno-persona's loader (simple ``key: value`` + ``- list``). It has no
-comments: what follows a value on its line is part of the value.
+comments after a value: what follows it on its line is part of the value.
 
 A value that cannot be read costs its own skill that one field, never the others their discovery,
-and never in the permissive direction: ``mutating`` is ``False`` for the word ``false`` alone, and
-any other value is a skill that writes; an unreadable ``priority`` is the manifest's default. Both
-are said in a WARNING (``event=skill_field_invalid``) that names the field and never its value.
+and never in the permissive direction: ``mutating`` and ``destructive`` are ``False`` for the word
+``false`` alone, and any other value is a skill that writes, or one that must be confirmed first
+(and therefore writes: :class:`~cogno_cortex.types.SkillManifest`); an unreadable ``priority`` is
+the manifest's default. Each is said in a WARNING (``event=skill_field_invalid``) that names the
+field and never its value.
 """
 
 from __future__ import annotations
@@ -35,6 +37,10 @@ logger = logging.getLogger(__name__)
 
 _FRONTMATTER_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*\n?(.*)\Z", re.DOTALL)
 _BOOL_TRUE = {"true", "yes", "1"}
+#: A line that gives a field a value, however its key is written: indented, quoted, in capitals, with
+#: ``=``, or with no value at all (``-`` before a lone word is an item of a list, not a field). A
+#: line that starts with ``#`` gives nothing.
+_DECLARES_RE = re.compile(r"(?:[^\w#]*(\w+)\W*?[:=](.*)|[^\w#-]*(\w+)\W*$)")
 _PRIORITY_RE = re.compile(r"[+-]?[0-9]{1,9}")
 _PLAIN_NAME_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
@@ -65,6 +71,12 @@ def parse_frontmatter(text: str) -> tuple[dict, str]:
     return meta, body.strip()
 
 
+def log_label(name: str) -> str:
+    """A name as a log line may carry it: itself when it is a plain identifier, ``-`` otherwise, so
+    that it can hold neither a sentence nor a second line."""
+    return name if _PLAIN_NAME_RE.fullmatch(name) else "-"
+
+
 def _find_tool_class(skill_dir: Path) -> Optional[Type[BaseTool]]:
     """Import the .py files in ``skill_dir`` and return the first ``BaseTool`` subclass."""
     for py in sorted(skill_dir.glob("*.py")):
@@ -87,22 +99,27 @@ def _find_tool_class(skill_dir: Path) -> Optional[Type[BaseTool]]:
 
 def _invalid_field(skill_dir: Path, name: str, used: str) -> None:
     """Say that a field of one skill was not used as written: which skill, which field, what
-    stands in its place. The value is the file's text and stays out; the folder's name goes in only
-    when it is a plain identifier, so it can hold neither a sentence nor a second line."""
-    label = skill_dir.name if _PLAIN_NAME_RE.fullmatch(skill_dir.name) else "-"
-    logger.warning("event=skill_field_invalid skill=%s field=%s used=%s", label, name, used)
+    stands in its place. The value is the file's text and stays out."""
+    logger.warning("event=skill_field_invalid skill=%s field=%s used=%s",
+                   log_label(skill_dir.name), name, used)
 
 
-def _declared_mutating(meta: dict, skill_dir: Path) -> bool:
-    """Does the skill write? Absent → the manifest's default. ``False`` is the permissive answer (it
-    keeps the tool on the table while writes are masked), so only the word ``false`` gives it."""
-    if "mutating" not in meta:
-        return SkillManifest.mutating
-    value = str(meta["mutating"]).lower()
-    if value == "false":
+def _declared_flag(frontmatter: str, name: str, skill_dir: Path) -> Optional[bool]:
+    """``mutating`` or ``destructive`` as the file states it; ``None`` when it states nothing.
+
+    ONE reader for both, because ``False`` is the permissive answer of both (the tool stays on the
+    table while writes are masked; the tool runs without asking). Only the word ``false`` gives it,
+    and only when every line that gives the field a value says so: a key the simple parser does not
+    see, or a second line that says otherwise, is not a field left out."""
+    lines = [m for m in map(_DECLARES_RE.match, frontmatter.splitlines())
+             if m and (m.group(1) or m.group(3)).lower() == name]
+    values = [(m.group(2) or "").strip().strip("'\"").lower() for m in lines]
+    if not values:
+        return None
+    if all(value == "false" for value in values):
         return False
-    if value not in _BOOL_TRUE:
-        _invalid_field(skill_dir, "mutating", "true")
+    if not all(value in _BOOL_TRUE for value in values):
+        _invalid_field(skill_dir, name, "true")
     return True
 
 
@@ -122,7 +139,14 @@ def load_skill_dir(skill_dir: Path) -> Optional[SkillManifest]:
     md = skill_dir / "SKILL.md"
     if not md.exists():
         return None
-    meta, body = parse_frontmatter(md.read_text(encoding="utf-8"))
+    text = md.read_text(encoding="utf-8")
+    block = _FRONTMATTER_RE.match(text)
+    frontmatter = block.group(1) if block else ""
+    destructive = _declared_flag(frontmatter, "destructive", skill_dir)
+    mutating = _declared_flag(frontmatter, "mutating", skill_dir)
+    if destructive and mutating is False:
+        _invalid_field(skill_dir, "mutating", "true")     # the manifest's rule, said out loud
+    meta, body = parse_frontmatter(text)
     name = meta.get("name") or skill_dir.name
     tool_class = _find_tool_class(skill_dir)
     raw_tags = meta.get("tags", [])
@@ -137,8 +161,8 @@ def load_skill_dir(skill_dir: Path) -> Optional[SkillManifest]:
         version=meta.get("version", "0.1.0"),
         provider_type=meta.get("provider", "local"),
         priority=_declared_priority(meta, skill_dir),
-        mutating=_declared_mutating(meta, skill_dir),
-        destructive=str(meta.get("destructive", "false")).lower() in _BOOL_TRUE,
+        mutating=SkillManifest.mutating if mutating is None else mutating,
+        destructive=SkillManifest.destructive if destructive is None else destructive,
         tool_class=tool_class,
         skill_instructions=body,
         metadata={"source_dir": str(skill_dir)},

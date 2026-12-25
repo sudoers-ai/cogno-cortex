@@ -150,6 +150,28 @@ def test_policy_unknown_is_conservative(math_manifest):
     assert disp.requires_confirmation("ghost") is False
 
 
+@pytest.mark.parametrize("shown, runs, want", [
+    (None, dict(mutating=True), (True, False)), (None, dict(destructive=True), (True, True)),
+    (dict(), dict(destructive=True), (True, True)), (dict(destructive=True), dict(), (True, True)),
+    (dict(), dict(mutating=True), (True, False)), (dict(), dict(), (False, False)),
+    (None, dict(), (True, False)),
+], ids=["only the bus knows a write", "only the bus knows a deletion", "the bus says a deletion",
+        "the registry says a deletion", "the bus says a write", "both say a read",
+        "nobody ranked it"])
+async def test_a_skill_is_harmless_only_when_every_manifest_of_its_name_says_so(shown, runs, want):
+    """The registry holds what the model is shown and the bus what RUNS. Registered apart, they may
+    differ, and the call that ran is the bus's: it was recorded as "wrote nothing"."""
+    registry, bus = SkillRegistry(), SkillBus()
+    bus.register_provider(LocalProvider())
+    bus.register_manifest(SkillManifest(name="wipe", tool_class=_EchoTool, **runs))
+    if shown is not None:
+        registry.register(SkillManifest(name="wipe", tool_class=_EchoTool, **shown))
+    disp = CortexDispatcher(registry, bus)
+    result = await disp.execute("wipe", {})
+    assert (disp.is_mutating("wipe"), disp.requires_confirmation("wipe")) == want
+    assert result.ok is True and result.side_effect is want[0]
+
+
 async def test_backend_and_metadata_reach_the_skill():
     seen = {}
 

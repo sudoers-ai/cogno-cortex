@@ -49,11 +49,17 @@ Build the dispatcher per turn (cheap) so `names`/`metadata` reflect the current 
 - a skill that **raises** propagates (a bug/infra fault is not silently swallowed).
 - policy: `is_mutating` / `requires_confirmation` read the manifest flags, so the
   EGO read-only mask and confirmation gate apply to skills (an unknown name is
-  treated conservatively: assumed mutating, no confirmation).
-- `discover()` reads `mutating` as read-only for the word `false` alone (any case): `no`, `off`,
-  an empty value or a value with a comment after it is a skill that writes. An unreadable
-  `priority` becomes the default. Each is one `event=skill_field_invalid` in the log, and the
-  other skills load as usual.
+  treated conservatively: assumed mutating, no confirmation). Registry and bus are read
+  together: registered apart, a skill writes, or must be confirmed, when either says so.
+- **the two flags, one rule.** On a `SkillManifest`, `mutating` and `destructive` hold a `bool`
+  and only `False` itself is `False` (`None`, `0` or a word is not). A destructive skill always
+  has `mutating=True`: it is masked in read-only turns, and its confirmed call is on the turn's
+  commit record, so a turn that fails afterwards is not one that "wrote nothing".
+- `discover()` reads both the same way: `false` (any case), or no line at all, is the harmless
+  answer; `no`, `off`, an empty value, a value with a comment after it, or a key written in a
+  way the parser does not read (indented, quoted, with `=`) is not. An unreadable `priority`
+  becomes the default. Each is one `event=skill_field_invalid` in the log, and the other skills
+  load as usual.
 
 ## 4. Custom providers (shell / http / remote)
 

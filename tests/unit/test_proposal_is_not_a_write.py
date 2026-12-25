@@ -39,8 +39,8 @@ class _Cancel(BaseTool):
                            needs_confirmation=True)
 
 
-def _skills(*, confirmed, ran=None, mutating=True):
-    manifest = SkillManifest(name=_TOOL, tool_class=_Cancel, mutating=mutating)
+def _skills(*, confirmed, ran=None, **policy):
+    manifest = SkillManifest(name=_TOOL, tool_class=_Cancel, **(policy or {"mutating": True}))
     return build_dispatcher([manifest], metadata={"confirmed": confirmed,
                                                   "ran": [] if ran is None else ran})
 
@@ -72,3 +72,15 @@ async def test_a_proposal_does_not_spend_the_confirmed_calls_one_run():
         await IdempotentDispatcher(_skills(confirmed=confirmed, ran=ran), store,
                                    scope="tenant:contact", rules={_TOOL: 600}).execute(_TOOL, {})
     assert len(ran) == 2
+
+
+@pytest.mark.parametrize("policy", [dict(destructive=True), dict(destructive=True, mutating=False)],
+                         ids=["alone", "beside a mutating that says no"])
+async def test_a_confirmed_deletion_is_on_the_commit_record(policy):
+    """What the record decides is whether a turn that failed afterwards may run again. A skill
+    declared ``destructive`` and nothing else ran, deleted, and left no trace there."""
+    sink = new_sink()
+    skills = _skills(confirmed=True, **policy)
+    result = await CommitRecordingDispatcher(skills, sink).execute(_TOOL, {})
+    assert result.side_effect is True and committed(sink) is True
+    assert skills.is_mutating(_TOOL) is True and skills.requires_confirmation(_TOOL) is True

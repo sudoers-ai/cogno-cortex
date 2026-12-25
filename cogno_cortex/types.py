@@ -34,13 +34,18 @@ class SkillManifest:
                             in-process ``LocalProvider``); ``None`` for provider-only skills.
         skill_instructions: Operational instructions (from SKILL.md) the model may read.
         mutating:           True if the skill writes / causes a side effect (drives the
-                            EGO read-only mask).
+                            EGO read-only mask, and what a turn records as committed).
         destructive:        True if the skill is dangerous and must be confirmed first
-                            (drives the EGO confirmation gate).
+                            (drives the EGO confirmation gate). A destructive skill writes:
+                            ``mutating`` is True with it, whatever was passed.
         pricing_model:      "free" | "per_call" (metadata; metering is cogno-meter's job).
         unit_cost:          Cost per invocation (metadata only).
         timeout_seconds:    Advisory max execution time.
         metadata:           Free-form extra (model name, source dir, etc.).
+
+    ``mutating`` and ``destructive`` always hold a ``bool``, and only ``False`` itself makes one
+    ``False``: ``None``, ``0``, ``""`` or a word is not an answer, and "harmless" is the permissive
+    one.
     """
 
     name: str
@@ -59,6 +64,18 @@ class SkillManifest:
     unit_cost: float = 0.0
     timeout_seconds: float = 30.0
     metadata: dict[str, Any] = field(default_factory=dict)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        """The two policy flags, on every assignment (the constructor's included), so that no order
+        of assignments leaves a destructive skill classified as a read. Taking ``destructive`` back
+        does not take ``mutating`` back: that is a second statement, made on its own."""
+        if name == "mutating":
+            value = value is not False or self.__dict__.get("destructive", False)
+        elif name == "destructive":
+            value = value is not False
+            if value:
+                super().__setattr__("mutating", True)
+        super().__setattr__(name, value)
 
     def to_tool_schema(self) -> dict[str, Any]:
         """Render this manifest as an OpenAI function-calling tool definition.

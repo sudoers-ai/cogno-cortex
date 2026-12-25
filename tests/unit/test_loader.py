@@ -1,6 +1,7 @@
 """Loader: frontmatter parsing + on-disk skill discovery + register_all."""
 
 import logging
+from itertools import product
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ from cogno_cortex import (
     LocalProvider,
     SkillBus,
     SkillRegistry,
+    build_dispatcher,
     discover,
     load_skill_dir,
     parse_frontmatter,
@@ -195,3 +197,75 @@ def test_the_accepted_spellings_of_writing_are_not_reported(tmp_path, caplog):
     with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
         assert [m.mutating for m in discover(tmp_path)] == [True, True, True, True, False]
     assert caplog.records == []
+
+
+# ── `destructive`, read like `mutating` ───────────────────────────────
+
+
+@pytest.mark.parametrize("value", [
+    "on", "sim", "", "true  # it deletes", "false  # it only reads", "no", "0", "off", "falso", "null",
+    "yes", "1", "TRUE", "false,", "- false",
+])
+def test_a_destructive_value_that_is_not_false_asks_first_and_counts_as_writing(tmp_path, value):
+    man = load_skill_dir(_write_skill(tmp_path, "s", f"destructive: {value}"))
+    assert man.destructive is True and man.mutating is True
+
+
+@pytest.mark.parametrize("line", ["destructive: false", "destructive: FALSE", "destructive: 'false'",
+                                  "destructive:   false  "])
+def test_only_false_declares_a_skill_that_needs_no_confirmation(tmp_path, line):
+    man = load_skill_dir(_write_skill(tmp_path, "s", line, "mutating: false"))
+    assert man.destructive is False and man.mutating is False
+
+
+#: How the line of a flag may be written, and whether it says ``false``. ``None`` is no line at all.
+_LINES = {
+    None: True, "{}: false": True, "{}: 'False'": True, "{} :  FALSE ": True, "  {}: false": True,
+    "# {}: true": True, "{}: true": False, "{}: yes": False, "{}: on": False, "{}: sim": False,
+    "{}:": False, "{}": False, "{}: null": False, "{}: 0": False, "{}: true  # note": False,
+    "{}: false  # note": False, "  {}: true": False, "'{}': true": False, "{} = true": False,
+    "{}: false\n{}: true": False, "{}: true\n{}: false": False,
+}
+
+
+def test_no_file_that_writes_or_deletes_is_read_as_harmless(tmp_path):
+    """The whole table: every spelling of one flag against every spelling of the other, through the
+    manifest and the two questions the executor asks. "Harmless" needs both lines to say so."""
+    skill = _write_skill(tmp_path, "s")
+    seen = set()
+    for (m, reads), (d, spares), case in product(_LINES.items(), _LINES.items(),
+                                                 (str.lower, str.capitalize, str.upper)):
+        lines = [(line or "").format(*[case(key)] * 2)
+                 for line, key in ((m, "mutating"), (d, "destructive"))]
+        (skill / "SKILL.md").write_text("\n".join(["---", "name: s", *lines, "---", "body"]),
+                                        encoding="utf-8")
+        man = load_skill_dir(skill)
+        assert man.destructive is not spares, lines
+        assert man.mutating is not (reads and spares), lines
+        tools = build_dispatcher([man])
+        assert tools.requires_confirmation("s") is man.destructive, lines
+        assert tools.is_mutating("s") is man.mutating, lines
+        seen.add((man.mutating, man.destructive))
+    assert seen == {(False, False), (True, False), (True, True)}
+
+
+def test_a_tag_or_a_sentence_that_mentions_a_flag_declares_nothing(tmp_path):
+    man = load_skill_dir(_write_skill(tmp_path, "s", "tags:", "  - destructive", "  - mutating",
+                                      "description: >", "  Never destructive, not mutating either"))
+    assert man.tags == ["destructive", "mutating"]
+    assert man.destructive is False and man.mutating is False
+
+
+def test_the_log_of_a_flag_names_the_field_and_the_folder_only(tmp_path, caplog):
+    _write_skill(tmp_path, "agenda", "destructive: ask Rui Tavares")
+    _write_skill(tmp_path, "both", "mutating: false", "destructive: true")
+    _write_skill(tmp_path, "plain", "mutating: false", "destructive: yes")
+    _write_skill(tmp_path, "quiet", "destructive: true")
+    with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
+        found = {m.name: m for m in discover(tmp_path)}
+    assert [r.getMessage() for r in caplog.records] == [
+        "event=skill_field_invalid skill=agenda field=destructive used=true",
+        "event=skill_field_invalid skill=both field=mutating used=true",
+        "event=skill_field_invalid skill=plain field=mutating used=true",
+    ]
+    assert all(m.mutating and m.destructive for m in found.values()) and len(found) == 4

@@ -16,15 +16,28 @@ or native dispatcher via ``cogno_anima.tools.CompositeDispatcher``.
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Optional, Sequence
 
 from cogno_anima.types import ToolResult
 
 from cogno_cortex.base import ToolContext
 from cogno_cortex.bus import LocalProvider, SkillBus, SkillNotFoundError, SkillProvider
-from cogno_cortex.loader import register_all
+from cogno_cortex.loader import log_label, register_all
 from cogno_cortex.registry import SkillRegistry
-from cogno_cortex.types import SkillManifest
+from cogno_cortex.types import SkillManifest, SkillResult
+
+logger = logging.getLogger(__name__)
+
+
+def _asks(name: str, result: SkillResult) -> bool:
+    """Did the skill ask instead of committing? Only ``True`` itself says so: it is a promise that
+    nothing was written, and text or a number (``"false"``, ``"true"``, ``1``) is not that promise.
+    Such a value is reported, never coerced; the value itself stays out of the line."""
+    if not isinstance(result.needs_confirmation, bool):
+        logger.warning("event=skill_result_invalid skill=%s field=needs_confirmation used=false",
+                       log_label(name))
+    return result.needs_confirmation is True
 
 
 class CortexDispatcher:
@@ -90,11 +103,11 @@ class CortexDispatcher:
             return ToolResult(output="", ok=False, error=f"unknown tool: {name}")
         mutating = self._writes(name)
         # Pure transport: the skill's promise travels, this layer decides nothing about it.
-        asks = bool(result.needs_confirmation)
+        asks = _asks(name, result)
         if result.ok:
             # ``side_effect`` says what THIS call did. A skill that asked first promises that it
             # committed nothing, so a tool that writes has not written yet; what it IS stays in
-            # ``is_mutating``.
+            # ``is_mutating``. With no promise (:func:`_asks`) it counts as written.
             return ToolResult(output=str(result.payload), ok=True,
                               side_effect=mutating and not asks, needs_confirmation=asks)
         # A FAILED call reports no side effect. ``mutating`` is a property of the TOOL, read

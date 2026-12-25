@@ -9,6 +9,8 @@ and its idempotency guard, which decides whether the confirmed call may run at a
 the confirmed twin as its control: the same skill, the same dispatcher, the yes given.
 """
 
+import logging
+
 import pytest
 
 from cogno_anima.tools import (
@@ -34,14 +36,15 @@ class _Cancel(BaseTool):
     async def run(self, context):
         context.metadata["ran"].append(True)
         if context.metadata["confirmed"]:
-            return SkillResult(skill_name=self.name, payload="Cancelled.")
+            return SkillResult(skill_name=self.name, payload="Cancelled.",
+                               needs_confirmation=context.metadata.get("flag", False))
         return SkillResult(skill_name=self.name, payload="It starts in two hours. Cancel it?",
                            needs_confirmation=True)
 
 
-def _skills(*, confirmed, ran=None, **policy):
+def _skills(*, confirmed, ran=None, flag=False, **policy):
     manifest = SkillManifest(name=_TOOL, tool_class=_Cancel, **(policy or {"mutating": True}))
-    return build_dispatcher([manifest], metadata={"confirmed": confirmed,
+    return build_dispatcher([manifest], metadata={"confirmed": confirmed, "flag": flag,
                                                   "ran": [] if ran is None else ran})
 
 
@@ -84,3 +87,42 @@ async def test_a_confirmed_deletion_is_on_the_commit_record(policy):
     result = await CommitRecordingDispatcher(skills, sink).execute(_TOOL, {})
     assert result.side_effect is True and committed(sink) is True
     assert skills.is_mutating(_TOOL) is True and skills.requires_confirmation(_TOOL) is True
+
+
+# ── only True itself is a question ────────────────────────────────────
+
+
+_NOT_A_PROMISE = ("false", "true", "True", "no", "", 1, 0, None, [], ["true"])
+
+
+@pytest.mark.parametrize("flag", _NOT_A_PROMISE, ids=repr)
+@pytest.mark.parametrize("mutating", [True, False], ids=["a write", "a read"])
+async def test_text_in_the_question_field_is_reported_and_is_no_promise(flag, mutating, caplog):
+    """A provider that copies a JSON field may bring text there, and ``"false"`` is truthy. The
+    call is not a question, so a skill that writes is on the commit record as having written."""
+    sink = new_sink()
+    skills = _skills(confirmed=True, flag=flag, mutating=mutating)
+    with caplog.at_level(logging.DEBUG, logger="cogno_cortex.dispatcher"):
+        result = await CommitRecordingDispatcher(skills, sink).execute(_TOOL, {})
+    assert result.ok is True and result.needs_confirmation is False
+    assert result.side_effect is mutating and committed(sink) is mutating
+    assert [(r.levelno, r.getMessage()) for r in caplog.records] == [(logging.WARNING, (
+        f"event=skill_result_invalid skill={_TOOL} field=needs_confirmation used=false"))]
+
+
+async def test_text_in_the_question_field_does_not_let_the_write_run_twice():
+    """The idempotency guard gives the claim back after a proposal. This call wrote, so the same
+    call again must not reach the skill."""
+    store, ran = InMemoryIdempotencyStore(), []
+    for _ in range(2):
+        await IdempotentDispatcher(_skills(confirmed=True, ran=ran, flag="false"), store,
+                                   scope="tenant:contact", rules={_TOOL: 600}).execute(_TOOL, {})
+    assert len(ran) == 1
+
+
+@pytest.mark.parametrize("flag", [True, False])
+async def test_a_real_answer_is_not_reported(flag, caplog):
+    with caplog.at_level(logging.DEBUG, logger="cogno_cortex.dispatcher"):
+        result = await _skills(confirmed=True, flag=flag).execute(_TOOL, {})
+    assert result.needs_confirmation is flag and result.side_effect is not flag
+    assert caplog.records == []

@@ -46,6 +46,18 @@ Build the dispatcher per turn (cheap) so `names`/`metadata` reflect the current 
   and `side_effect=False` whatever the manifest says; a skill
   returning `status="error"` → recoverable `ToolResult(ok=False)`; an unknown name →
   recoverable `ToolResult(ok=False, error="unknown tool: …")` so the EGO self-corrects.
+- **only `True` itself is a question.** `SkillResult.needs_confirmation` is a promise that nothing
+  was committed, so text or a number there (`"false"`, `"true"`, `1`, `None`) is never coerced. It
+  is one `event=skill_result_invalid` in the log, and each reader gets the safe answer:
+
+  | who reads | what it gets for a value that is not a `bool` |
+  |---|---|
+  | the commit record (`side_effect`) | the call counts as a write that happened, when the skill writes |
+  | the confirmation hold (`needs_confirmation`) | not a question: the payload is an ordinary result |
+  | a call that failed (`ok=False`) | still a failure: no write, no question |
+
+  A provider that builds a `SkillResult` from JSON converts the field itself. Code that reads a
+  `SkillResult` straight from the bus compares it with `is True`: the text `"false"` is truthy.
 - a skill that **raises** propagates (a bug/infra fault is not silently swallowed).
 - policy: `is_mutating` / `requires_confirmation` read the manifest flags, so the
   EGO read-only mask and confirmation gate apply to skills (an unknown name is

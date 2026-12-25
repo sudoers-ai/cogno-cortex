@@ -140,6 +140,11 @@ class SkillResult:
     # when to raise it is the skill's business, and a condition in the dispatcher about *when*
     # to set it would stop being transport and start being policy.
     #
+    # Only ``True`` itself makes the promise. Anything else (a provider that copies a JSON field
+    # may bring ``"false"``, ``"true"`` or ``1``) promises nothing, so the call is not a question
+    # and a skill that writes is taken to have written. A caller that reads this field itself
+    # compares it with ``is True``: the text ``"false"`` is truthy.
+    #
     # The confirmation comes BACK through the channel this lib already owns — the skill's own
     # ``ToolContext.metadata`` — because what a skill needs in order to commit is the skill's
     # business, and the pipeline never invents an argument name for it.

@@ -48,6 +48,10 @@
   written with `=`) or a second line that contradicts the first.
 - **`CortexDispatcher` reads the policy of the skill that RUNS too.** A skill registered in the bus and
   not in the registry ran with `side_effect=False` and no confirmation, whatever its manifest said.
+- **Only `True` itself is a question.** `CortexDispatcher` took any truthy `needs_confirmation` for one,
+  so a skill that wrote and answered with the text `"false"` was off the commit record. A value that is
+  not a boolean is no promise now: the call is not a question, a skill that writes counts as having
+  written, and one `event=skill_result_invalid` names the field.
 - **A skill that only asked reports no write.** `CortexDispatcher.execute` copied the manifest's
   `mutating` onto the result of every successful call, so a skill that returned
   `needs_confirmation=True` (it ran, and committed nothing) came back with `side_effect=True`. It is

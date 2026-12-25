@@ -81,7 +81,11 @@
 
 - The Postgres leg opens only a database named in `tests/pg_guard.py`, by its exact name, read from the
   connection string with libpq's own parser (`tests/unit/test_pg_guard.py`, no connection). A refusal
-  quotes nothing of the string. The `dev` extra asks for `cogno-engram[postgres]`, which brings that parser.
+  quotes nothing of the string. The `dev` extra asks for `cogno-engram[postgres]`, which brings that
+  parser.
+- CI runs the integration FOLDER with the database, and `tests/unit/test_ci_runs_every_test_file.py`
+  holds it to that (`pyyaml` joins the `dev` extra). Every example is imported by a test.
+- A release runs the unit suite and checks that the tag is the version before it builds anything.
 
 ### Added (off by default)
 

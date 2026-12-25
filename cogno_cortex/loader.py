@@ -14,7 +14,9 @@ comments after a value: what follows it on its line is part of the value.
 A value that cannot be read costs its own skill that one field, never the others their discovery,
 and never in the permissive direction: ``mutating`` and ``destructive`` are ``False`` for the word
 ``false`` alone, and any other value is a skill that writes, or one that must be confirmed first
-(and therefore writes: :class:`~cogno_cortex.types.SkillManifest`); an unreadable ``priority`` is
+(and therefore writes: :class:`~cogno_cortex.types.SkillManifest`); so is a line that seems to give
+one of the two and is not read (``destructve: true``, ``name: x, destructive: true``, ``destructive
+true``), and a flag given under the frontmatter instead of in it. An unreadable ``priority`` is
 the manifest's default. Each is said in a WARNING (``event=skill_field_invalid``) that names the
 field and never its value.
 
@@ -64,6 +66,8 @@ _BOOL_TRUE = {"true", "yes", "1"}
 #: ``=``, or with no value at all (``-`` before a lone word is an item of a list, not a field). A
 #: line that starts with ``#`` gives nothing.
 _DECLARES_RE = re.compile(r"(?:[^\w#]*(\w+)\W*?[:=](.*)|[^\w#-]*(\w+)\W*$)")
+#: Every word with a ``:`` or ``=`` after it, wherever it is in the line.
+_KEYS_RE = re.compile(r"\b(\w+)[^\w:=]*[:=]")
 _PRIORITY_RE = re.compile(r"[+-]?[0-9]{1,9}")
 _PLAIN_NAME_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
@@ -162,16 +166,49 @@ def _invalid_field(skill_dir: Path, name: str, used: str) -> None:
                    log_label(skill_dir.name), name, used)
 
 
-def _declared_flag(frontmatter: str, name: str, skill_dir: Path) -> Optional[bool]:
+def _one_slip(word: str, name: str) -> bool:
+    """``word`` is ``name``, or ``name`` with one character missing, added or changed, or with two
+    neighbours swapped."""
+    same = 0
+    while same < min(len(word), len(name)) and word[same] == name[same]:
+        same += 1
+    a, b = word[same:], name[same:]
+    return a == b or a[1:] == b or a == b[1:] or a[1:] == b[1:] or (
+        a[:2] == b[:2][::-1] and a[2:] == b[2:])
+
+
+def _seems_to_give(line: str, name: str) -> bool:
+    """A line of the frontmatter that starts with the flag's name, or has a key that ends with it, up
+    to one slip of the keyboard. A comment gives nothing, and an item of a list with no value of its
+    own (``- destructive``, a tag) is a mention."""
+    mark, sizes = line.lstrip()[:1], range(len(name) - 1, len(name) + 2)
+    keys = [] if mark == "#" else _KEYS_RE.findall(line.lower())
+    if any(_one_slip(key[-size:], name) for key in keys for size in sizes):
+        return True
+    start = re.sub(r"[\W_]+", "", line).lower()[:len(name) + 1]
+    return mark != "#" and (bool(keys) or mark != "-") and any(
+        _one_slip(start[:size], name) for size in sizes)
+
+
+def _declared_flag(frontmatter: str, body: str, name: str, skill_dir: Path) -> Optional[bool]:
     """``mutating`` or ``destructive`` as the file states it; ``None`` when it states nothing.
 
     ONE reader for both, because ``False`` is the permissive answer of both (the tool stays on the
     table while writes are masked; the tool runs without asking). Only the word ``false`` gives it,
     and only when every line that gives the field a value says so: a key the simple parser does not
-    see, or a second line that says otherwise, is not a field left out."""
-    lines = [m for m in map(_DECLARES_RE.match, frontmatter.splitlines())
-             if m and (m.group(1) or m.group(3)).lower() == name]
-    values = [(m.group(2) or "").strip().strip("'\"").lower() for m in lines]
+    see, a misspelled one, or a second line that says otherwise, is not a field left out. Neither is
+    a flag that only a line of the ``body`` gives: the frontmatter was closed too early."""
+    values, unread = [], "?"
+    for line in frontmatter.splitlines():
+        given = _DECLARES_RE.match(line)
+        if given and (given.group(1) or given.group(3)).lower() == name:
+            values.append((given.group(2) or "").strip().strip("'\"").lower())
+        elif _seems_to_give(line, name):
+            values.append(unread)
+    if not values:
+        under = [m for m in map(_DECLARES_RE.match, body.splitlines())
+                 if m and (m.group(1) or "").lower() == name]
+        values = [unread for m in under if m.group(2).strip().strip("'\"").lower() != "false"]
     if not values:
         return None
     if all(value == "false" for value in values):
@@ -215,17 +252,17 @@ def load_skill_dir(skill_dir: Path) -> Optional[SkillManifest]:
     if "\0" in text:
         raise ValueError("SKILL.md is not UTF-8 text")
     header = _read_header(text)
+    meta, body = parse_frontmatter(text)
     destructive: Optional[bool] = True
     mutating: Optional[bool] = True
     if header is None:
         logger.warning("event=skill_undeclared skill=%s used=destructive",
                        log_label(skill_dir.name))
     else:
-        destructive = _declared_flag(header, "destructive", skill_dir)
-        mutating = _declared_flag(header, "mutating", skill_dir)
+        destructive = _declared_flag(header, body, "destructive", skill_dir)
+        mutating = _declared_flag(header, body, "mutating", skill_dir)
         if destructive and mutating is False:
             _invalid_field(skill_dir, "mutating", "true")     # the manifest's rule, said out loud
-    meta, body = parse_frontmatter(text)
     tool_class = _find_tool_class(skill_dir)
     raw_tags = meta.get("tags", [])
     if isinstance(raw_tags, list):

@@ -72,6 +72,12 @@ Build the dispatcher per turn (cheap) so `names`/`metadata` reflect the current 
   way the parser does not read (indented, quoted, with `=`) is not. An unreadable `priority`
   becomes the default. Each is one `event=skill_field_invalid` in the log, and the other skills
   load as usual.
+- a flag that seems to be given is not a flag left out: a key one slip away (`destructve: true`), a
+  second field on the line (`name: x, destructive: true`), a line that starts with the name and has no
+  `:` (`destructive true`), a key that ends with it (`is_destructive: true`), or a line of the BODY
+  (`destructive: true` under a frontmatter closed too early). The flag is `True`, whatever the value,
+  with the same event. A comment (`# …`), a tag and a word in a sentence give nothing. Any OTHER key
+  that is not a field is ignored in silence (`read_only: false`, `policy: destructive`).
 - a folder whose `SKILL.md` cannot be read is skipped with one `event=skill_load_failed`, and the
   others load; `load_skill_dir` raises. That is a file that is not UTF-8, and a frontmatter that is
   there and cannot be read: a title or any text before it, its first `---` missing, one that never

@@ -2,6 +2,7 @@
 
 import hashlib
 import logging
+import re
 from itertools import product
 from pathlib import Path
 
@@ -256,6 +257,94 @@ def test_a_tag_or_a_sentence_that_mentions_a_flag_declares_nothing(tmp_path):
                                       "description: >", "  Never destructive, not mutating either"))
     assert man.tags == ["destructive", "mutating"]
     assert man.destructive is False and man.mutating is False
+
+
+def _slips(name: str) -> set[str]:
+    """Every text one slip away from ``name``: a character missing, added, changed, or swapped with
+    the next. Not the ones that make the line a comment, nor the name itself between marks or spaces."""
+    cuts = [(name[:i], name[i:]) for i in range(len(name) + 1)]
+    out = {a + b[1:] for a, b in cuts if b} | {a + b[1] + b[0] + b[2:] for a, b in cuts if b[1:]}
+    for c in "aeZ0-_ .:='\"#/\u00e9\u0435\u200b\u00ad":
+        out |= {a + c + b for a, b in cuts} | {a + c + b[1:] for a, b in cuts if b}
+    return {slip for slip in out
+            if not slip.startswith("#") and re.sub(r"^\W+|\W+$", "", slip) != name}
+
+
+@pytest.mark.parametrize("value", ["true", "false", "yes  # it does"])
+@pytest.mark.parametrize("name", ["mutating", "destructive"])
+def test_a_flag_misspelled_by_one_slip_is_not_a_flag_left_out(tmp_path, caplog, name, value):
+    """``false`` under a misspelled key is no "harmless" either: the key was not read."""
+    skill, slips = _write_skill(tmp_path, "s"), sorted(_slips(name))
+    assert len(slips) > 200
+    with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
+        for slip in slips:
+            (skill / "SKILL.md").write_text(f"---\nname: s\n{slip}: {value}\n---\nbody", encoding="utf-8")
+            assert getattr(load_skill_dir(skill), name) is True, slip
+    assert {r.getMessage() for r in caplog.records} == {
+        f"event=skill_field_invalid skill=s field={name} used=true"}
+    assert len(caplog.records) == len(slips)
+
+
+@pytest.mark.parametrize("line", [
+    "{} true", "{}\ttrue", "{} -> true", "{}\uff1a true", "name: s, {}: true", "name: s  # {}: true",
+    "policy: {{{}: true}}", "description: a tool  {}: true", "is_{}: true", "is {}: true",
+    "{}_hint: true", "{}Hint: true", "is{}: true", "- name: x, {}: false", "? {}",
+])
+@pytest.mark.parametrize("name", ["mutating", "destructive"])
+def test_a_line_that_seems_to_give_a_flag_is_not_a_flag_left_out(tmp_path, caplog, name, line):
+    skill = _write_skill(tmp_path, "s", line.format(name))
+    with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
+        assert getattr(load_skill_dir(skill), name) is True
+    assert [r.getMessage() for r in caplog.records] == [
+        f"event=skill_field_invalid skill=s field={name} used=true"]
+
+
+@pytest.mark.parametrize("line", [
+    "# {}: true", "  # {} true", "note: never {}", "tags: {}, math", "tags: [{}]", "author: them",
+    "description: Not {} at all", "mutation: true", "construct: true", "instructive: true",
+])
+def test_another_key_or_a_mention_is_not_the_flag(tmp_path, caplog, line):
+    lines = [line.format(name) for name in ("mutating", "destructive")]
+    with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
+        man = load_skill_dir(_write_skill(tmp_path, "s", *lines))
+    assert (man.mutating, man.destructive) == (False, False) and caplog.records == []
+
+
+def _with_body(root: Path, body: str, *lines: str) -> Path:
+    skill = _write_skill(root, "s", *lines)
+    with (skill / "SKILL.md").open("a", encoding="utf-8") as md:
+        md.write(f"\n{body}")
+    return skill
+
+
+@pytest.mark.parametrize("body", ["destructive: true\n---\nUse it.", "\n\n- Destructive = yes\n",
+                                  "Use it.\n```\ndestructive: 'on'\n```"],
+                         ids=["a second block", "an item", "a code block"])
+def test_a_flag_given_under_the_frontmatter_is_not_a_flag_left_out(tmp_path, caplog, body):
+    with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
+        man = load_skill_dir(_with_body(tmp_path, body))
+    assert man.destructive is True and man.mutating is True
+    assert [r.getMessage() for r in caplog.records] == [
+        "event=skill_field_invalid skill=s field=destructive used=true"]
+
+
+@pytest.mark.parametrize("body, lines", [
+    ("destructive: true", ("mutating: false", "destructive: false")),
+    ("mutating: false\ndestructive: false", ()),
+    ("This is not destructive.\n- destructive\nDestructive\n# Destructive: a title", ()),
+], ids=["the frontmatter says", "the body says no", "a mention"])
+def test_the_body_does_not_answer_for_what_the_frontmatter_says(tmp_path, caplog, body, lines):
+    with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
+        man = load_skill_dir(_with_body(tmp_path, body, *lines))
+    assert (man.mutating, man.destructive) == (False, False) and caplog.records == []
+
+
+@pytest.mark.parametrize("line", ["x" * 200_000, "a:" * 100_000, "destructive " * 20_000, "-" * 200_000,
+                                  "x " * 100_000, "\t" * 200_000 + "x"],
+                         ids=["a word", "keys", "the flag", "dashes", "words", "tabs"])
+def test_a_long_line_is_read_in_a_time_that_grows_with_it(tmp_path, line):
+    """A pattern that backtracks would take minutes here, and the run would hang."""
+    assert load_skill_dir(_with_body(tmp_path, line, line)).name == "s"
 
 
 def test_the_log_of_a_flag_names_the_field_and_the_folder_only(tmp_path, caplog):

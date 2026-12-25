@@ -78,7 +78,8 @@ Build the dispatcher per turn (cheap) so `names`/`metadata` reflect the current 
   load as usual.
 - a flag that seems to be given is not a flag left out: a key one slip away (`destructve: true`), a
   second field on the line (`name: x, destructive: true`), a line that starts with the name and has no
-  `:` (`destructive true`), a key that ends with it (`is_destructive: true`), or a line of the BODY
+  `:` (`destructive true`), a key that holds it (`is_destructive: true`,
+  `annotations: {destructiveHint: true}`), or a line of the BODY
   (`destructive: true` under a frontmatter closed too early). A second block of fields under the first,
   up to the next `---`, is read with all of these. The flag is `True`, whatever the value, with the same
   event. A comment (`# …`), a tag and a word in a sentence give nothing. Any OTHER key
@@ -102,7 +103,8 @@ Build the dispatcher per turn (cheap) so `names`/`metadata` reflect the current 
   two calls, the stricter one included. So list your own skills FIRST and a third party's after them.
   The same folder read again replaces itself with what the file says now; to replace a manifest built in
   code, register it in a new registry and bus. Capitals, spaces around a name and characters that do not
-  show make no difference. Each refusal is one `event=skill_name_repeated`. `SkillRegistry.register` and `SkillBus.register_manifest` still replace.
+  show make no difference. Each refusal is one `event=skill_name_repeated`. `SkillRegistry.register` and
+  `SkillBus.register_manifest` still replace.
 - to list the folders of an application that this refuses, or reads as undeclared, before it is
   deployed: run `register_all(manifests, SkillRegistry(), SkillBus())` over the list it registers (for
   skills on disk, `discover(root)` of every root, joined) with the `cogno_cortex` logger at WARNING,

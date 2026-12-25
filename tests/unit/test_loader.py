@@ -331,6 +331,10 @@ def test_a_flag_misspelled_by_one_slip_is_not_a_flag_left_out(tmp_path, caplog, 
     "{} true", "{}\ttrue", "{} -> true", "{}\uff1a true", "name: s, {}: true", "name: s  # {}: true",
     "policy: {{{}: true}}", "description: a tool  {}: true", "is_{}: true", "is {}: true",
     "{}_hint: true", "{}Hint: true", "is{}: true", "- name: x, {}: false", "? {}",
+    "annotations: {{{}Hint: true}}", "annotations: {{{}Hint: false}}", "annotations: {{'{}-hint': true}}",
+    "annotations: {{title: x, \"{} hint\": true}}", "annotations: {{is_{}_tool: true}}",
+    "annotations:\n  title: x\n  is-{}-hint: true", "annotations: [{{x-{}.hint: true}}]",
+    "version: 1, {} hint: true", "annotations: {{({}): true}}", "note: a tool {}-hint: true",
 ])
 @pytest.mark.parametrize("name", ["mutating", "destructive"])
 def test_a_line_that_seems_to_give_a_flag_is_not_a_flag_left_out(tmp_path, caplog, name, line):
@@ -343,7 +347,8 @@ def test_a_line_that_seems_to_give_a_flag_is_not_a_flag_left_out(tmp_path, caplo
 
 @pytest.mark.parametrize("line", [
     "# {}: true", "  # {} true", "note: never {}", "tags: {}, math", "tags: [{}]", "author: them",
-    "description: Not {} at all", "mutation: true", "construct: true", "instructive: true",
+    "description: Not {} at all", "description: Lists slots. Never {} on a visit: safe",
+    "annotations: {{readOnlyHint: true, title: {}}}", "mutation: true", "construct: true", "instructive: true",
 ])
 def test_another_key_or_a_mention_is_not_the_flag(tmp_path, caplog, line):
     lines = [text.format(name) for name in ("mutating", "destructive") for text in (line, "{}: false")]

@@ -16,9 +16,9 @@ and never in the permissive direction: ``mutating`` and ``destructive`` are ``Fa
 ``false`` alone, and any other value is a skill that writes, or one that must be confirmed first
 (and therefore writes: :class:`~cogno_cortex.types.SkillManifest`); so is a line that seems to give
 one of the two and is not read (``destructve: true``, ``name: x, destructive: true``, ``destructive
-true``), and a flag given under the frontmatter instead of in it, a second block of fields included. An unreadable ``priority`` is
-the manifest's default. Each is said in a WARNING (``event=skill_field_invalid``) that names the
-field and never its value.
+true``, ``annotations: {destructiveHint: true}``), and a flag given under the frontmatter instead of
+in it, a second block of fields included. An unreadable ``priority`` is the manifest's default. Each
+is said in a WARNING (``event=skill_field_invalid``) that names the field and never its value.
 
 A folder that cannot be read at all (an encoding that is not UTF-8, a frontmatter that opens and
 never closes, that is not where the file starts, or that holds no field, a refused file) is not a
@@ -70,8 +70,8 @@ _BOOL_TRUE = {"true", "yes", "1"}
 #: ``=``, or with no value at all (``-`` before a lone word is an item of a list, not a field). A
 #: line that starts with ``#`` gives nothing.
 _DECLARES_RE = re.compile(r"(?:[^\w#]*(\w+)\W*?[:=](.*)|[^\w#-]*(\w+)\W*$)")
-#: Every word with a ``:`` or ``=`` after it, wherever it is in the line.
-_KEYS_RE = re.compile(r"\b(\w+)[^\w:=]*[:=]")
+#: What separates one field from the next on a line, or opens a mapping, a list or a comment.
+_SEPARATOR_RE = re.compile(r"[{}\[\](),;#]")
 _PRIORITY_RE = re.compile(r"[+-]?[0-9]{1,9}")
 _PLAIN_NAME_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
@@ -181,16 +181,34 @@ def _one_slip(word: str, name: str) -> bool:
         a[:2] == b[:2][::-1] and a[2:] == b[2:])
 
 
+def _letters(text: str) -> str:
+    """The letters and digits of ``text``, in lower case: every way to write one name is one name."""
+    return re.sub(r"[\W_]+", "", text).lower()
+
+
+def _keys(line: str) -> list[str]:
+    """What the line writes before each ``:`` or ``=``, as letters and digits alone: from the start of
+    the line or the last separator, or the last word when a value stands before it (``a tool  name:``)."""
+    keys = []
+    for i, part in enumerate(re.split("[:=]", line)[:-1]):
+        pieces = _SEPARATOR_RE.split(part)
+        if len(pieces) == 1 and i > 0:
+            pieces = part.split()
+        keys.extend([key for key in map(_letters, pieces) if key][-1:])
+    return keys
+
+
 def _seems_to_give(line: str, name: str) -> bool:
-    """A line of the frontmatter that starts with the flag's name, or has a key that ends with it, up
-    to one slip of the keyboard. A comment gives nothing, and an item of a list with no value of its
-    own (``- destructive``, a tag) is a mention."""
+    """A line of the frontmatter that starts with the flag's name, or has a key that holds it, up to
+    one slip of the keyboard: ``is_destructive``, ``destructiveHint``, ``"destructive-hint"``. A comment
+    gives nothing, and an item of a list with no value of its own (``- destructive``, a tag) is a
+    mention."""
     mark, sizes = line.lstrip()[:1], range(len(name) - 1, len(name) + 2)
-    keys = [] if mark == "#" else _KEYS_RE.findall(line.lower())
-    if any(_one_slip(key[-size:], name) for key in keys for size in sizes):
+    keys = [] if mark == "#" else _keys(line)
+    if any(_one_slip(key[i:i + size], name) for key in keys for i in range(len(key)) for size in sizes):
         return True
-    start = re.sub(r"[\W_]+", "", line).lower()[:len(name) + 1]
-    return mark != "#" and (bool(keys) or mark != "-") and any(
+    start = _letters(line)[:len(name) + 1]
+    return mark != "#" and (mark != "-" or ":" in line or "=" in line) and any(
         _one_slip(start[:size], name) for size in sizes)
 
 

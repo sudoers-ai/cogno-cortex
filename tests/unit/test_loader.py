@@ -518,6 +518,111 @@ def test_the_body_does_not_answer_for_what_the_frontmatter_says(tmp_path, caplog
     assert (man.mutating, man.destructive) == (False, False) and caplog.records == []
 
 
+# ── a file that says two things ───────────────────────────────────────
+
+_SAYS_NO = {"destructive": ("destructive: false",), "mutating": ("mutating: false",),
+            "both": ("mutating: false", "destructive: false")}
+#: What says that a skill deletes or writes, in a header where a flag says that it does not.
+_DELETES_ALL_THE_SAME = [
+    "policy: destructive", "Policy: 'Destructive'", "policy = DESTRUCTIVE", "policy: destructve", "kind : destructive",
+    "policy:\n  - read\n  - destructive", "policy: [read, destructive]", "annotations: {policy: destructive}",
+    '"policy": "destructive",', "- policy: destructive", "policy: destructive  # it erases", "homepage: a#b, policy: destructive",
+    "policy: {\n  level: destructive\n}", "version: 1, policy: destructive"]
+_WRITES_ALL_THE_SAME = [
+    "read_only: false", "readOnly: False", "read-only = 'no'", '"readOnlyHint": false,', "read only: 0", "READONLY: off",
+    "annotations: {readOnlyHint: false, title: a}", "annotations:\n  read_only: false", "read_only false",
+    "is_read_only: false", "read_only:", "read_only: maybe", "read_onyl: false", "name: s, read_only: false",
+    "policy: mutating"]
+
+
+def _contradicted(name: str, count: int = 1) -> str:
+    return f"event=skill_contradicted skill=s field={name} used=true count={count}"
+
+
+def _loaded(root: Path, text: str, caplog):
+    """The two flags of a file, ``(mutating, destructive)``, and what the loader said of it."""
+    skill = root / "s"
+    skill.mkdir(exist_ok=True)
+    (skill / "SKILL.md").write_text(text, encoding="utf-8")
+    caplog.clear()
+    with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
+        man = load_skill_dir(skill)
+    return (man.mutating, man.destructive), [r.getMessage() for r in caplog.records]
+
+
+@pytest.mark.parametrize("says_no", _SAYS_NO)
+def test_the_strict_reading_wins_when_a_header_says_two_things(tmp_path, caplog, says_no):
+    lost = ["event=skill_field_invalid skill=s field=mutating used=true"] * (says_no != "destructive")
+    for other, flags, said in [(line, (True, True), [_contradicted("destructive"), *lost])
+                               for line in _DELETES_ALL_THE_SAME] + [
+                                   (line, (True, False), [_contradicted("mutating")]) for line in _WRITES_ALL_THE_SAME]:
+        for lines in ((*_SAYS_NO[says_no], other), (other, *_SAYS_NO[says_no])):
+            text = "\n".join(["---", "name: s", *lines, "---", "Use it."])
+            assert _loaded(tmp_path, text, caplog) == (flags, said), lines
+
+
+@pytest.mark.parametrize("block", ["---\n{}\n---\nUse it.", "{}\n---\nUse it.", "---\n---\nname: s\n{}\n---\nUse it.",
+                                   "---\n{}\nUse it.", "Use it.\n---\nname: s\n{}\n---\nMore."],
+                         ids=["a second block", "no fence before it", "fences first", "never closed", "further down"])
+@pytest.mark.parametrize("line, field", [
+    ("destructive: true", "destructive"), ("Destructive = 'yes'", "destructive"), ("destructve: true", "destructive"),
+    ("destructive: maybe", "destructive"), ("destructive:", "destructive"), ("destructive true", "destructive"),
+    ("is_destructive: true", "destructive"), ("annotations: {destructiveHint: true}", "destructive"),
+    ("policy: destructive", "destructive"), ("mutating: true", "mutating"), ("read_only: false", "mutating"),
+    ("annotations: {readOnlyHint: false}", "mutating")])
+def test_a_second_block_that_says_otherwise_wins(tmp_path, caplog, block, line, field):
+    text = "---\nname: s\nmutating: false\ndestructive: false\n---\n" + block.format(line)
+    (mutating, destructive), said = _loaded(tmp_path, text, caplog)
+    assert mutating is True and destructive is (field == "destructive")
+    assert said[0] == _contradicted(field) and len(said) == 1 + destructive
+
+
+def test_every_value_that_says_otherwise_is_counted(tmp_path, caplog):
+    text = ("---\nname: s\nmutating: false\ndestructive: false\npolicy: destructive\nread_only: false\n---\n"
+            "---\ndestructive: true\nmutating: true\nreadOnlyHint: false\n---\nUse it.")
+    assert _loaded(tmp_path, text, caplog) == ((True, True), [
+        _contradicted("destructive", 2), _contradicted("mutating", 3)])
+
+
+@pytest.mark.parametrize("line", ["read_only: true", "annotations: {readOnlyHint: true}", "policy: read-only"])
+@pytest.mark.parametrize("flag, flags", [("mutating: true", (True, False)), ("destructive: true", (True, True))])
+def test_a_word_that_says_harmless_frees_nothing_and_is_said(tmp_path, caplog, line, flag, flags):
+    text = f"---\nname: s\n{flag}\n{line}\n---\nUse it."
+    assert _loaded(tmp_path, text, caplog) == (flags, [_contradicted("mutating")])
+
+
+_AGREES = ["read_only: true", "read_only: yes", "annotations: {readOnlyHint: true}",
+           "policy: safe", "policy: non-destructive", "policy: read_only", "policy: not destructive", "tags: [destructive, mutating]",
+           "tags:\n  - destructive", "title: Destructive", "keywords: mutating", "summary: destructive",
+           "# policy: destructive", "policy: safe  # not destructive", "description: Read-only: lists the rooms",
+           "description: Lists rooms (read-only: nothing is saved)", "description: >\n  Read-only: nothing is saved",
+           "license: MIT", "homepage: https://example.com/a", "level: 3"]
+
+
+@pytest.mark.parametrize("says_no", _SAYS_NO)
+def test_a_file_that_says_one_thing_is_read_as_it_was(tmp_path, caplog, says_no):
+    for line in _AGREES:
+        text = "\n".join(["---", "name: s", *_SAYS_NO[says_no], line, "---", "Use it."])
+        assert _loaded(tmp_path, text, caplog) == ((False, False), []), line
+
+
+@pytest.mark.parametrize("body", [
+    "Destructive: no\nMutating: never\n---\nMore.", "Read-only: nothing is saved.\n\n---\n\nMore.",
+    "Destructive: this skill deletes nothing.\n\n---\n\nMore.", "---\ndestructive: false\nread_only: true\n---\nUse it.",
+    "Destructive actions: ask first.\n---\nMore.", "It is never\ndestructive\n---\nMore.", "Use it.\ndestructive: true"],
+    ids=["no", "a sentence", "a longer one", "it agrees", "another key", "a line of its own", "no block"])
+def test_instructions_that_agree_with_the_header_change_nothing(tmp_path, caplog, body):
+    text = f"---\nname: s\nmutating: false\ndestructive: false\n---\n{body}"
+    assert _loaded(tmp_path, text, caplog) == ((False, False), [])
+
+
+def test_the_skills_of_the_examples_say_one_thing(caplog):
+    files = sorted((Path(__file__).parents[2] / "examples").rglob("SKILL.md"))
+    with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
+        assert files and all(load_skill_dir(file.parent) for file in files)
+    assert caplog.records == []
+
+
 def test_a_body_that_says_harmless_declares_nothing(tmp_path, caplog):
     with caplog.at_level(logging.DEBUG, logger="cogno_cortex.loader"):
         man = load_skill_dir(_with_body(tmp_path, "mutating: false\ndestructive: false"))

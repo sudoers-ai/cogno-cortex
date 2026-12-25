@@ -20,6 +20,12 @@ true``, ``annotations: {destructiveHint: true}``), and a flag given under the fr
 in it, a second block of fields included. An unreadable ``priority`` is the manifest's default. Each
 is said in a WARNING (``event=skill_field_invalid``) that names the field and never its value.
 
+Of a file that says two things THE STRICT READING IS USED: ``mutating: false`` or ``destructive: false``
+beside a field of another format that says otherwise (``policy: destructive``, ``read_only: false``,
+``annotations: {readOnlyHint: false}``), or over a second block of fields that does (``destructive:
+true``). The flag is ``True``, and one ``event=skill_contradicted`` has the count of the values against
+it. A title, a description, a tag and a sentence contradict nothing.
+
 A folder that cannot be read at all (an encoding that is not UTF-8, a frontmatter that opens and
 never closes, that is not where the file starts, or that holds no field, a refused file) is not a
 skill with every default: ``discover`` reports it (``event=skill_load_failed``) and loads the others.
@@ -46,7 +52,7 @@ import logging
 import re
 import unicodedata
 from pathlib import Path
-from typing import Optional, Type
+from typing import Iterator, Optional, Type
 
 from cogno_cortex.base import BaseTool
 from cogno_cortex.bus import SkillBus
@@ -73,6 +79,17 @@ _DECLARES_RE = re.compile(r"(?:[^\w#]*(\w+)\W*?[:=](.*)|[^\w#-]*(\w+)\W*$)")
 #: What separates one field from the next on a line, or opens a mapping, a list or a comment.
 _SEPARATOR_RE = re.compile(r"[{\[(,;#]")
 _PRIORITY_RE = re.compile(r"[+-]?[0-9]{1,9}")
+#: The words that say yes and no to a field, where a sentence says neither.
+_YES, _NO = _BOOL_TRUE | {"on", "always"}, frozenset({"false", "no", "off", "none", "never", "0"})
+#: The fields that hold text: the name of a flag in one of them is a mention.
+_TEXTS = frozenset({"name", "title", "description", "summary", "tag", "tags", "keywords", "version", "provider",
+                    "priority"})
+#: What another format calls a skill that does not write, as :func:`_letters` spells it.
+_READ_ONLY = "readonly"
+#: Where the rest of a line is a remark: a ``#`` inside a word is a character of it.
+_COMMENT_RE = re.compile(r"(?:\A|\s)#")
+#: What stands between two values of one line.
+_BETWEEN_RE = re.compile(r"[{}\[\](),;]")
 _PLAIN_NAME_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
 
@@ -201,14 +218,19 @@ def _keys(line: str) -> list[str]:
     return keys
 
 
+def _holds(key: str, name: str) -> bool:
+    """``key`` has ``name`` in it, up to one slip of the keyboard."""
+    return any(_one_slip(key[i:i + size], name) for i in range(len(key))
+               for size in range(len(name) - 1, len(name) + 2))
+
+
 def _seems_to_give(line: str, name: str) -> bool:
     """A line of the frontmatter that starts with the flag's name, or has a key that holds it, up to
     one slip of the keyboard: ``is_destructive``, ``destructiveHint``, ``"destructive-hint"``. A comment
     gives nothing, and an item of a list with no value of its own (``- destructive``, a tag) is a
     mention."""
     mark, sizes = line.lstrip()[:1], range(len(name) - 1, len(name) + 2)
-    keys = [] if mark == "#" else _keys(line)
-    if any(_one_slip(key[i:i + size], name) for key in keys for i in range(len(key)) for size in sizes):
+    if mark != "#" and any(_holds(key, name) for key in _keys(line)):
         return True
     start = _letters(line)[:len(name) + 1]
     return mark != "#" and (mark != "-" or ":" in line or "=" in line) and any(
@@ -265,6 +287,72 @@ def _declared_flag(frontmatter: str, body: str, name: str, skill_dir: Path) -> O
     return True
 
 
+def _statements(lines: list[str]) -> Iterator[tuple[str, str, int]]:
+    """``(key, value, keys)`` for every value the lines write: ``a: b``, ``{a: b}``, ``a: [b, c]`` and the
+    items under ``a:``. The key is its letters, the value is as written, and ``keys`` is how many stand before
+    it there: none for one that goes on from the key above. What follows a ``#`` is a comment."""
+    key = ""
+    for line in lines:
+        line = _COMMENT_RE.split(line, maxsplit=1)[0]
+        words = line.split()
+        if len(words) == 2 and ":" not in line and "=" not in line and any(
+                _holds(_letters(words[0]), name) for name in (*_FLAGS, _READ_ONLY)):
+            line = ":".join(words)
+        for piece in _BETWEEN_RE.split(line):
+            *keys, value = re.split("[:=]", piece)
+            if keys:
+                key = _letters(keys[-1] if len(keys) == 1 else "".join(keys[-1].split()[-1:]))
+            if keys or (key and value.strip()):
+                yield key, value.strip(), len(keys)
+
+
+def _reads_only(key: str, value: str, alone: bool) -> Optional[bool]:
+    """What one value of another format says of a skill that does not write: ``read_only: true``,
+    ``readOnlyHint: false``, ``policy: read-only``. ``None`` when it says nothing of it. A field that is
+    called read-only and nothing else (``alone``) says it for the word yes only, like the two flags."""
+    word = _letters(value)
+    if not _holds(key, _READ_ONLY):
+        return True if key not in _TEXTS and _one_slip(word, _READ_ONLY) else None
+    if word in _YES:
+        return True
+    return False if word in _NO or (
+        alone and _one_slip(key, _READ_ONLY) and len(value.split()) < 2) else None
+
+
+def _says_otherwise(header: str, body: str, name: str, value: bool) -> int:
+    """How many values of the file say that the flag ``name`` is not ``value``, in other words or in another
+    block than the one that gave it.
+
+    That a skill does what the flag names: the flag's name where a value goes (``policy: destructive``), the
+    flag itself in a second block, or, for ``mutating``, ``read_only: false``. That it does not:
+    ``read_only: true``. In a second block, which may be a paragraph, a sentence says nothing."""
+    count = 0
+    for lines, first in ((header.splitlines(), True), (_later_blocks(body), False)):
+        for key, text, keys in _statements(lines):
+            word = _letters(text)
+            reads = _reads_only(key, text, first and keys == 1) if name == "mutating" else None
+            if value:
+                count += reads is True and first
+            elif key not in _TEXTS and _one_slip(word, name):
+                count += 1
+            elif not first and _holds(key, name):
+                count += word in _YES or (
+                    keys > 0 and _one_slip(key, name) and word not in _NO and len(text.split()) < 2)
+            else:
+                count += reads is False
+    return count
+
+
+def _strictest(header: str, body: str, name: str, value: bool, skill_dir: Path) -> bool:
+    """``value``, or ``True`` when the file also says otherwise: of two readings of one file the strict one
+    is used, and that there were two is said, with how many values are against the flag."""
+    count = _says_otherwise(header, body, name, value)
+    if count:
+        logger.warning("event=skill_contradicted skill=%s field=%s used=true count=%d",
+                       log_label(skill_dir.name), name, count)
+    return value or count > 0
+
+
 def _declared_priority(meta: dict, skill_dir: Path) -> int:
     """The ranking tie-breaker: a whole number in plain digits, or the manifest's default."""
     if "priority" not in meta:
@@ -308,8 +396,12 @@ def load_skill_dir(skill_dir: Path) -> Optional[SkillManifest]:
         logger.warning("event=skill_undeclared skill=%s used=destructive",
                        log_label(skill_dir.name))
         destructive = mutating = True
-    elif destructive and mutating is False:
-        _invalid_field(skill_dir, "mutating", "true")     # the manifest's rule, said out loud
+    elif header is not None:
+        destructive = _strictest(header, body, "destructive", bool(destructive), skill_dir)
+        writes = _strictest(header, body, "mutating", destructive if mutating is None else mutating, skill_dir)
+        if destructive and not writes:
+            _invalid_field(skill_dir, "mutating", "true")     # the manifest's rule, said out loud
+        mutating = writes or destructive
     tool_class = _find_tool_class(skill_dir)
     raw_tags = meta.get("tags", [])
     if isinstance(raw_tags, list):
@@ -325,8 +417,8 @@ def load_skill_dir(skill_dir: Path) -> Optional[SkillManifest]:
         provider_type=_declared_text(meta, "provider", SkillManifest.provider_type,
                                      skill_dir),
         priority=_declared_priority(meta, skill_dir),
-        mutating=SkillManifest.mutating if mutating is None else mutating,
-        destructive=SkillManifest.destructive if destructive is None else destructive,
+        mutating=bool(mutating),
+        destructive=bool(destructive),
         tool_class=tool_class,
         skill_instructions=body,
         metadata={"source_dir": str(skill_dir)},

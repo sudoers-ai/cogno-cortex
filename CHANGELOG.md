@@ -65,6 +65,11 @@
   `destructive: true` under a header closed too early, or any of these in a second block of fields under
   the first: the flag is `True`, with the `event=skill_field_invalid` an unreadable value has. All of
   them read as harmless before.
+- **Of a header that says two things, the strict reading is used.** `destructive: false` beside
+  `policy: destructive`, `mutating: false` beside `read_only: false` or `annotations: {readOnlyHint:
+  false}`, or either over a second block of fields that says `true`, loaded as harmless with nothing in the
+  log. The flag is `True` now, with one `event=skill_contradicted` that carries the count of the values
+  against it. A title, a description, a tag and a sentence contradict nothing.
 - How to list what an application's own skills would lose: `docs/HOST_INTEGRATION.md` § 3.
 
 ### Fixed

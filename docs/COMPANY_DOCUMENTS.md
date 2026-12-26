@@ -73,6 +73,14 @@ read the caller's role from it and from nowhere else. A write takes the title be
 when they are not of the same document. The three that write are declared `mutating` and the deletion
 `destructive`: the confirmation is the host's gate.
 
+`TeamDocuments` asks for the `room` and for the `seal` by name, and neither has a default:
+
+- In a group chat (`room` is its profile) the tools list, change and delete only documents that the room itself
+  reads, because everybody there reads the answer. Any other id is not found, and the answer does not say that
+  there are more. `room=None` says the conversation is private.
+- `seal` is the same as in a turn. A sealed document is not listed, is not deleted, and its readers do not
+  change from here.
+
 ### The second path
 
 `KnowledgeShadow` measures another way to answer `knowledge_search` without changing the answer. It reads the

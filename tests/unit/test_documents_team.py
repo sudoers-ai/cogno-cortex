@@ -11,19 +11,20 @@ from cogno_anima.security.prompt_guard import parses_as_tool_call
 
 from cogno_cortex import build_dispatcher
 from cogno_cortex.base import ToolContext
-from cogno_cortex.documents.readers import ALL_PERSONAS_MARK, company_owner_key
+from cogno_cortex.documents.readers import ALL_PERSONAS_MARK, company_owner_key, model_reads_every_document as OPEN
 from cogno_cortex.documents.team import (COMPANY_DOCUMENTS, DOCUMENT_DELETE, DOCUMENT_SET_PERSONAS,
                                          DOCUMENT_SET_READERS, META_TEAM_DOCUMENTS, TEAM_TOOL_NAMES,
                                          CompanyDocumentsTool, DocumentDeleteTool, DocumentSetPersonasTool,
                                          DocumentSetReadersTool, TeamDocuments, TeamWording, team_manifests)
-from tests.unit.company_documents_support import CATALOGUE, GYM, RIVAL, WALL, company, labels_of, shelf
+from tests.unit.company_documents_support import CATALOGUE, CAVE, GYM, RIVAL, WALL, company, labels_of, shelf
 
 WORDS = TeamWording(readers="Any of VISITOR, STAFF, LEAD, OWNER, ROOM.", choose_reader="Choose a reader.")
 
 
 def desk(st, **kw) -> TeamDocuments:
     return TeamDocuments(**{"store": st, "company_id": GYM, "role": "OWNER", "arrangers": frozenset({"OWNER"}),
-                            "rules": company(), "wording": WORDS, "registry": CATALOGUE, "caller_id": "u7", **kw})
+                            "rules": company(), "wording": WORDS, "registry": CATALOGUE, "caller_id": "u7",
+                            "room": None, "seal": OPEN, **kw})
 
 
 async def call(tool, board) -> "tuple[str, object, list]":
@@ -79,6 +80,94 @@ def test_the_arrangers_are_declared_roles_and_never_the_least(arrangers):
     for fixed in (board, WORDS):
         with pytest.raises(FrozenInstanceError):
             setattr(fixed, next(iter(fixed.__dataclass_fields__)), "STAFF")
+
+
+# ── where they are used, and what is kept from them ──────────────────────────────────────────────
+
+COURSE = "ROOM@GUIDE/lead-climbing"
+KEPT = [("Payroll", ["OWNER@GUIDE"]), ("Chat rules", ["ROOM@GUIDE", "OWNER@GUIDE"]), ("Wall plan", [f"{WALL}@GUIDE"]),
+        ("One course", ["OWNER@GUIDE", COURSE]), ("Nobody's", [])]
+
+
+class Sealed:
+    """A store without the documents whose title starts with «Draft»."""
+
+    def __init__(self, inner): self.inner = inner
+
+    def __getattr__(self, name):
+        if name == "inner":
+            raise AttributeError(name)
+        return getattr(self.inner, name)
+
+    async def list_documents(self, key):
+        return [doc for doc in await self.inner.list_documents(key) if not doc.title.startswith("Draft")]
+
+    async def get_document(self, key, document_id):
+        doc = await self.inner.get_document(key, document_id)
+        return None if doc is None or doc.title.startswith("Draft") else doc
+
+
+async def listed(board) -> list:
+    status, payload, _ = await call(CompanyDocumentsTool(), board)
+    assert status == "success"
+    return [row["title"] for row in payload["documents"]]
+
+
+@pytest.mark.parametrize("room,seen", [
+    (None, ["Payroll", "Chat rules", "Wall plan", "One course", "Nobody's"]), ("ROOM", ["Chat rules"]),
+    (WALL, ["Chat rules", "Wall plan"]), (CAVE, ["Chat rules"])], ids=["private", "a room", "the wall's", "the cave's"])
+async def test_a_room_is_told_of_the_documents_it_reads_and_of_no_other(room, seen):
+    st, ids = await shelf(*KEPT)
+    board = desk(st, room=room)
+    assert await listed(board) == seen
+    for title, labels in KEPT:
+        if title not in seen:
+            for tool in writes(ids[title], title):
+                assert await call(tool, board) == ("error", WORDS.not_found, ["not_found"])
+            assert await labels_of(st, ids[title]) == tuple(sorted(labels))
+    for title in seen:
+        assert (await call(DocumentDeleteTool(document_id=ids[title], title=title), board))[0] == "success"
+    assert await listed(desk(st)) == [title for title, _ in KEPT if title not in seen]
+
+
+async def test_a_change_that_takes_a_document_from_the_room_is_still_answered():
+    st, ids = await shelf(("Chat rules", ["ROOM@GUIDE"]))
+    tool = DocumentSetReadersTool(document_id=ids["Chat rules"], title="Chat rules", readers=["OWNER"])
+    said = await call(tool, desk(st, room="ROOM"))
+    assert said[0] == "success" and said[1]["readers"] == ["OWNER"]
+    assert await listed(desk(st, room="ROOM")) == [] and await call(tool, desk(st, room="ROOM")) == (
+        "error", WORDS.not_found, ["not_found"])
+
+
+@pytest.mark.parametrize("room", ["", "OWNER", "ROOM#broken", 7, ["ROOM"]], ids=repr)
+async def test_a_room_nobody_can_read_is_no_private_conversation(room):
+    st, ids = await shelf(*KEPT)
+    for tool in (CompanyDocumentsTool(), *writes(ids["Payroll"], "Payroll")):
+        assert await call(tool, desk(st, room=room)) == ("error", WORDS.unavailable, ["config_error: not a room"])
+    assert len(await listed(desk(st))) == len(KEPT)
+
+
+async def test_a_sealed_document_is_not_there():
+    st, ids = await shelf(("Draft contract", ["STAFF@GUIDE", "ROOM@GUIDE"]), ("Manual", ["STAFF@GUIDE", "ROOM@GUIDE"]))
+    for room in (None, "ROOM"):
+        board = desk(st, seal=Sealed, room=room)
+        assert await listed(board) == ["Manual"]
+        for tool in writes(ids["Draft contract"], "Draft contract"):
+            assert await call(tool, board) == ("error", WORDS.not_found, ["not_found"])
+    assert await labels_of(st, ids["Draft contract"]) == ("ROOM@GUIDE", "STAFF@GUIDE")
+
+
+def test_the_room_and_the_seal_are_said():
+    given = dict(store=None, company_id=GYM, role="OWNER", arrangers=frozenset({"OWNER"}), rules=company(), wording=WORDS)
+    for left_out, rest in (("room", {"seal": OPEN}), ("seal", {"room": None})):
+        with pytest.raises(TypeError, match=left_out):
+            TeamDocuments(**given, **rest)  # type: ignore[call-arg]
+    with pytest.raises(TypeError):
+        TeamDocuments(*given.values(), None, OPEN)  # type: ignore[misc]
+    for nothing in (None, False, ""):
+        with pytest.raises(TypeError, match="model_reads_every_document"):
+            desk(None, seal=nothing)
+    assert desk(None).store is None
 
 
 # ── what they do ─────────────────────────────────────────────────────────────────────────────────

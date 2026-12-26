@@ -81,6 +81,16 @@ def test_a_document_as_a_page_shows_it():
         RULES.personas_of(doc("STAFF@GUIDE", "OWNER@CASHIER"))
 
 
+@pytest.mark.parametrize("labels,every,wall,cave", [
+    (["ROOM@GUIDE"], True, True, True), (["OWNER@CASHIER", "ROOM@CASHIER"], True, True, True), ([f"{WALL}@GUIDE"], False, True, False),
+    (["OWNER@GUIDE", "STAFF@GUIDE"], False, False, False), ([COURSE, "OWNER@GUIDE"], False, False, False), ([], False, False, False),
+    (["ROOM", "ROOM@", ALL_PERSONAS_MARK], False, False, False), (["ROOM#broken@GUIDE"], False, False, False)], ids=str)
+def test_which_documents_a_room_reads(labels, every, wall, cave):
+    assert [RULES.read_in_room(doc(*labels), room) for room in ("ROOM", WALL, CAVE)] == [every, wall, cave]
+    for nobody in ("OWNER", "ROOM#broken", "", None, 7, []):
+        assert RULES.read_in_room(doc("OWNER@GUIDE", "ROOM@GUIDE", "ROOM#broken@GUIDE"), nobody) is False
+
+
 # ── which personas ───────────────────────────────────────────────────────────────────────────────
 
 async def test_the_personas_change_and_nothing_else_does():

@@ -2,11 +2,16 @@
 
 List them, say which personas use one, say who reads it, delete it. Each calls the rule a panel calls
 (:class:`~cogno_cortex.documents.company.CompanyDocuments`), so there is nothing here that a panel can do
-otherwise. Four things are held in this module, whatever was checked before the call:
+otherwise. Six things are held in this module, whatever was checked before the call:
 
 * **Who asks.** Every tool reads the caller's role from the host's own :class:`TeamDocuments` and refuses a
   role that is not in ``arrangers``. Reading documents is not arranging them: with ``document_set_readers``
   a reader could open to themselves what only others read. Without the object, there is no tool.
+* **Where they ask.** In a group chat everybody reads the answer, so there the tools know the documents that
+  the room itself reads and no other, whatever the role of who asks. The rest are not listed, and their ids
+  are not found. A value that is not a room's is refused, never taken for a private conversation.
+* **What no model may read** is not in the store the tools get: a sealed document is not listed, and nothing
+  here changes who reads it.
 * **The document in the question is the document changed.** A write takes the title beside the id, for the
   confirmation to show, and does nothing when the two are not of the same document.
 * **A write says it writes**: ``mutating``, and ``destructive`` for the deletion, so the host's confirmation
@@ -20,8 +25,8 @@ The sentences the model reads are :class:`TeamWording`, to be replaced by a host
 from __future__ import annotations
 
 from abc import abstractmethod
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from typing import Any, List, Optional
 
 from pydantic import Field
@@ -31,7 +36,7 @@ from cogno_engram.textfold import fold
 
 from cogno_cortex.base import BaseTool, ToolContext
 from cogno_cortex.documents.company import ONE_PERSONA, CompanyDocumentError, CompanyDocuments
-from cogno_cortex.documents.readers import InvalidProfiles, company_owner_key
+from cogno_cortex.documents.readers import InvalidProfiles, company_owner_key, sealed
 from cogno_cortex.types import SkillManifest, SkillResult
 
 __all__ = ["COMPANY_DOCUMENTS", "DOCUMENT_DELETE", "DOCUMENT_SET_PERSONAS", "DOCUMENT_SET_READERS",
@@ -90,9 +95,16 @@ class TeamWording:
 class TeamDocuments:
     """What the four tools act on, for ONE caller. The host builds it on every turn.
 
-    ``store`` is the WRITABLE store, already without the documents no model may read. ``role`` is the
-    caller's, resolved by the host. ``arrangers`` are the roles that may arrange documents; the least
-    privileged role may not be one. ``registry`` is the catalogue of personas."""
+    * ``store`` is the WRITABLE store. What is kept here is ``seal(store)``.
+    * ``role`` is the caller's, resolved by the host. ``arrangers`` are the roles that may arrange documents;
+      the least privileged role may not be one. ``registry`` is the catalogue of personas.
+    * ``room`` is the profile of the group chat this turn is in
+      (:meth:`~cogno_cortex.documents.readers.ReaderRules.room_profile`), ``None`` in a private conversation.
+    * ``seal`` takes the documents no model may read out of the store
+      (:func:`~cogno_cortex.documents.readers.sealed`), and
+      :func:`~cogno_cortex.documents.readers.model_reads_every_document` says that there are none.
+
+    ``room`` and ``seal`` are given by name and have no default: what a host forgot would open something."""
 
     store: Any
     company_id: str
@@ -100,6 +112,8 @@ class TeamDocuments:
     arrangers: "frozenset[str]"
     rules: CompanyDocuments
     wording: TeamWording
+    room: Optional[str] = field(kw_only=True)
+    seal: "Callable[[Any], Any]" = field(kw_only=True)
     registry: "Optional[Mapping[str, Any]]" = None
     caller_id: str = ""
 
@@ -110,6 +124,7 @@ class TeamDocuments:
         if not arrangers <= set(readers.roles) or readers.least in arrangers:
             raise ValueError("arrangers are declared roles, and never the least privileged one")
         object.__setattr__(self, "arrangers", arrangers)
+        object.__setattr__(self, "store", sealed(self.store, self.seal))
 
     @property
     def may_arrange(self) -> bool:
@@ -118,6 +133,10 @@ class TeamDocuments:
             return self.rules.readers.profile_of(self.role) in self.arrangers
         except TypeError:
             return False
+
+    def may_show(self, doc: Any) -> bool:
+        """May ``doc`` be spoken of where this turn is? In a room, only when the room reads it."""
+        return self.room is None or self.rules.read_in_room(doc, self.room)
 
 
 class _Refused(Exception):
@@ -151,6 +170,8 @@ class _TeamTool(BaseTool):
             raise _Refused(TeamWording.unavailable, "config_error: no team documents")
         if not desk.may_arrange:
             raise _Refused(desk.wording.not_the_team, "role_denied")
+        if desk.room is not None and not desk.rules.readers.is_room(desk.room):
+            raise _Refused(desk.wording.unavailable, "config_error: not a room")
         if desk.store is None or not str(desk.company_id or "").strip():
             raise _Refused(desk.wording.unavailable, "config_error: no store or company")
         return desk
@@ -165,8 +186,11 @@ async def _stored(desk: TeamDocuments, document_id: str) -> Any:
 
 
 async def _named(desk: TeamDocuments, document_id: str, title: str) -> Any:
-    """:func:`_stored`, when ``title`` is that document's own. A blank title names nothing."""
+    """:func:`_stored`, when ``title`` is that document's own. A blank title names nothing. One that may not
+    be spoken of in this room is not found, like an id that never was."""
     doc = await _stored(desk, document_id)
+    if not desk.may_show(doc):
+        raise _Refused(desk.wording.not_found, "not_found")
     said = fold(_safe_title(title))
     if not said or said != fold(_safe_title(getattr(doc, "title", ""))):
         raise _Refused(desk.wording.other_title, f"other_title document_id={doc.id}")
@@ -174,7 +198,8 @@ async def _named(desk: TeamDocuments, document_id: str, title: str) -> Any:
 
 
 async def _changed(desk: TeamDocuments, document_id: str) -> "tuple[dict[str, Any], str]":
-    """The answer to a write, read again from the store: what was written, not what was asked."""
+    """The answer to a write, read again from the store: what was written, not what was asked. A room that no
+    longer reads the document is still answered: it was the one that asked."""
     doc = await _stored(desk, document_id)
     personas, every = desk.rules.personas_of(doc)
     return ({"id": doc.id, "personas": list(personas), "all_personas": every,
@@ -196,6 +221,8 @@ class CompanyDocumentsTool(_TeamTool):
     async def _act(self, desk: TeamDocuments) -> "tuple[dict[str, Any], str]":
         rows = []
         for doc in await desk.rules.documents(desk.store, desk.company_id):
+            if not desk.may_show(doc):
+                continue
             personas, every = desk.rules.personas_of(doc)
             rows.append({"id": doc.id, "title": _safe_title(getattr(doc, "title", "")),
                          "personas": list(personas), "all_personas": every,

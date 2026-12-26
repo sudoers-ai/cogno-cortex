@@ -133,6 +133,15 @@ class CompanyDocuments:
         return tuple(sorted({label.partition(LABEL_SEP)[2]
                              for label in self.split_targets(doc.profiles)[1]}))
 
+    def read_in_room(self, doc: Any, room: Any) -> bool:
+        """Does the group chat whose profile is ``room`` read ``doc``, on one persona or another? A document
+        for every room, or kept to this one. A ``room`` that is not a room's reads nothing, and a document
+        that only a target's rooms read is not every room's."""
+        if not self.readers.is_room(room):
+            return False
+        sides = (label.partition(LABEL_SEP) for label in self.split_targets(doc.profiles)[0])
+        return any(persona and profile in (self.readers.room, room) for profile, _, persona in sides)
+
     # ── the rules ────────────────────────────────────────────────────────────────────────────────
     def refuse_readers(self, title: Any, readers: "Sequence[str]") -> "Sequence[str]":
         """``readers`` as they came, or :class:`InvalidProfiles` when the title says one of them may never

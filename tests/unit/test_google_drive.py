@@ -221,6 +221,7 @@ async def test_a_document_is_asked_for_as_plain_text_once_and_only_when_markdown
     else:
         assert await drive(google).fetch(POTTERY, FILE, role="CHIEF") == DriveContent(b"Glazes", "text/markdown")
     assert google.used == [(POTTERY, GoogleUsage("drive_import", requests))]
+    assert [asked.params["mimeType"] for asked in google.asked[1:]] == ["text/markdown", "text/plain"][:requests - 1]
 
 
 async def test_a_size_limit_is_only_what_google_forbids():

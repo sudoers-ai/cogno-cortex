@@ -52,6 +52,10 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   a path, a title, a snippet or page text.
   `event=documents_unreadable error=<ExceptionType>` when the store could not say what a reader may
   read (the turn goes on without `consult_documents`);
+  `event=documents_names_unreadable error=<ExceptionType>` when nobody could say which names an asker may be
+  offered (no «did you mean» offers one);
+  `event=documents_name_search_failed error=<ExceptionType>` when the host's rule for names raised over the
+  names of documents (only an equal name counts, for that one question);
   `event=documents_rooms_unreadable error=<ExceptionType>` when the groups of a company could not be
   listed (no document may be kept to a room meanwhile);
   `event=documents_extractor_absent` when the package that reads PDFs is not installed (the host has no
@@ -109,6 +113,8 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   value of third-party origin a line carries: it is what an operator needs to see which site
   refused or failed.
 - `cogno_cortex.documents.turn` — WARNING `documents_unreadable`.
+- `cogno_cortex.documents.did_you_mean` — WARNING `documents_names_unreadable`,
+  `documents_name_search_failed`.
 - `cogno_cortex.documents.view` — INFO `documents_view_refused`.
 - `cogno_cortex.documents.company` — WARNING `documents_rooms_unreadable`; INFO
   `documents_personas_expanded`.

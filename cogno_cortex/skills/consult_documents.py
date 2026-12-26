@@ -201,7 +201,7 @@ import logging
 import math
 import re
 from dataclasses import dataclass, replace
-from typing import Any, Iterable, Mapping, Optional, Sequence
+from typing import Any, Collection, Iterable, Mapping, Optional, Sequence
 
 from pydantic import ConfigDict, field_validator
 
@@ -218,6 +218,7 @@ try:
     from cogno_engram.documents import (
         KB_EMBED_SPACE_UNAVAILABLE,
         VERSION_TEXT_LIMIT,
+        KbSearchResult,
         model_dimensions,
         require_model,
         require_owner,
@@ -519,6 +520,12 @@ class DocumentsAccess:
       cut that share a word with the question (``ConsultRecord.suggested_sections``), and the
       schema offers ``section`` to read one of them by title. ``False`` (the default): neither,
       and every schema, payload and record is today's, byte for byte.
+    * ``suggestible`` — which section titles a *nothing relevant* may record, by document id:
+      ``{document id: titles}``. ``None`` (the default): any, as without it. With it a document
+      that is not there and a title that is not listed take no place of another: the documents
+      left out are passed over BEFORE every cut (the passages each search brings, asked again
+      wider when they filled it, and :data:`MAX_SUGGESTED_SECTIONS`), so the record is the one
+      of a store without them. Nothing else of the reading changes.
     * ``candidates`` — how many passages EACH search brings, at least ``limit``. ``0`` (the
       default) = ``limit``, and the passages are chosen by score, byte for byte. When set, the
       DECISION (answer or *nothing relevant*: the floor, the heading exception, the evidence
@@ -552,6 +559,7 @@ class DocumentsAccess:
     max_whole_chars: int = 0
     section_mode: bool = False
     suggest_sections: bool = False
+    suggestible: Optional[Mapping[str, Collection[str]]] = None
     candidates: int = 0
     shown: int = 0
     query_hint: str = ""
@@ -597,6 +605,8 @@ class DocumentsAccess:
             raise TypeError("section_mode must be a bool")
         if not isinstance(self.suggest_sections, bool):
             raise TypeError("suggest_sections must be a bool")
+        if self.suggestible is not None and not isinstance(self.suggestible, Mapping):
+            raise TypeError("suggestible must map a document id to its section titles, or be None")
         if self.max_whole_chars:
             _bounded_int("max_whole_chars", self.max_whole_chars, MIN_ANSWER_CHARS)
             if not callable(getattr(self.store, "read_served", None)):
@@ -957,19 +967,48 @@ async def _section_passages(store: Any, owner_key: str, profile: str, wanted: st
     return mine, tuple(sorted(set(result.degradations or ())))
 
 
-def _suggested_sections(fused: "Sequence[_Fused]", texts: "Sequence[str]",
-                        names: "set[str]") -> "tuple[str, ...]":
+async def _suggestible_passages(access: DocumentsAccess, told: "Mapping[str, Collection[str]]",
+                                variants: "Sequence[tuple[str, str]]",
+                                vectors: "Sequence[list[float]]",
+                                results: "Sequence[tuple[str, Any]]", *,
+                                lexical: bool) -> "list[_Fused]":
+    """The passages a *nothing relevant* cut, as if the store had only the documents of ``told``.
+
+    A document left out may have filled a search, so one that came back full with too few of the
+    others is asked again, four times as wide each time, until there are ``access.limit`` of them
+    or the store has no more: all the searches together bring at most a third more than the last."""
+    kept: list[tuple[str, Any]] = []
+    for i, (variant, text) in enumerate(variants):
+        vector = vectors[i] if vectors else None
+        wide, hits = access.candidates or access.limit, results[i][1].hits
+        while True:
+            mine = [hit for hit in hits if str(hit.document_id) in told]
+            if len(mine) >= access.limit or len(hits) < wide:
+                break
+            wide *= 4
+            hits = (await access.store.search(
+                access.owner_key, profile=access.profile, text=text, vector=vector,
+                embed_model=access.embed_model if vector is not None else None, limit=wide)).hits
+        kept.append((variant, KbSearchResult(hits=tuple(mine[:access.limit]))))
+    return _fuse(kept, lexical=lexical)
+
+
+def _suggested_sections(fused: "Sequence[_Fused]", texts: "Sequence[str]", names: "set[str]",
+                        told: "Optional[Mapping[str, Collection[str]]]" = None) -> "tuple[str, ...]":
     """VQD-2(b) — the section titles a *nothing relevant* reading may offer (module docstring):
     over the passages it CUT, best score first, each distinct title (as :func:`_label` writes it)
     whose words — minus the outline's digits-only numbering — share a non-frame word with ONE of
     ``texts`` (:func:`cogno_anima.stages.scope_options.has_evidence`, called as it is there), at
     most :data:`MAX_SUGGESTED_SECTIONS`. A passage under the document title alone offers
-    nothing. Pure."""
+    nothing, and neither does a title ``told`` (``DocumentsAccess.suggestible``) does not list for
+    its document. Pure."""
     out: list[str] = []
     for f in fused:
         leaf = _section_title(f.hit)
         label = _label(leaf, names) if leaf else ""
         if not label or label in out:
+            continue
+        if told is not None and label not in told.get(str(f.hit.document_id), ()):
             continue
         subject = " ".join(w for w in lexical_tokens(leaf) if not w.isdigit())
         if not any(has_evidence(text, subject) for text in texts):
@@ -1695,7 +1734,8 @@ class ConsultDocumentsTool(BaseTool):
             # VQD-2(b): the closed list rides the RECORD, for the host to ask with; the payload
             # the executor reads is the negative of always (module docstring).
             if access.suggest_sections:
-                offered = _suggested_sections(fused, [t for _, t in variants], names)
+                offered = await self._offered(access, variants, vectors, results, fused, names,
+                                              lexical=lexical)
                 if offered:
                     base = replace(base, suggested_sections=offered)
                     evidence.append(f"suggested={len(offered)}")
@@ -1734,6 +1774,24 @@ class ConsultDocumentsTool(BaseTool):
         return SkillResult(skill_name=CONSULT_DOCUMENTS, status="success", payload=payload,
                            evidence=evidence + extra + [f"chunk={f.hit.id}" for f in passed],
                            usage=usage)
+
+    @staticmethod
+    async def _offered(access: DocumentsAccess, variants: "Sequence[tuple[str, str]]",
+                       vectors: "Sequence[list[float]]", results: "Sequence[tuple[str, Any]]",
+                       fused: "Sequence[_Fused]", names: "set[str]", *,
+                       lexical: bool) -> "tuple[str, ...]":
+        """What :func:`_suggested_sections` says over what may be suggested. A wider search that
+        fails suggests nothing, and the *nothing relevant* stays the answer it is."""
+        texts, told = [text for _, text in variants], access.suggestible
+        if told is None:
+            return _suggested_sections(fused, texts, names)
+        try:
+            mine = await _suggestible_passages(access, told, variants, vectors, results,
+                                               lexical=lexical)
+        except Exception as exc:  # noqa: BLE001 — a suggestion never costs the turn its answer
+            logger.warning("event=consult_documents_search_failed error=%s", type(exc).__name__)
+            return ()
+        return _suggested_sections(mine, texts, names, told)
 
     async def _subject_in_document(self, access: DocumentsAccess) -> SkillResult:
         """Look a SUBJECT up INSIDE one document the tool already showed — ``within_document``,

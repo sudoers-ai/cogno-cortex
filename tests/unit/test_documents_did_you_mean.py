@@ -24,9 +24,11 @@ from cogno_cortex.documents.did_you_mean import (
 from cogno_cortex.documents.readers import (company_owner_key, model_reads_every_document as OPEN, owner_key)
 from cogno_cortex.documents.turn import CappedConsult, TurnSettings, documents_for_turn
 from cogno_cortex.documents.view import PersonaDocumentView
-from cogno_cortex.skills.consult_documents import CONSULT_DOCUMENTS, MAX_TITLE_CHARS
+from cogno_cortex.dispatcher import build_dispatcher
+from cogno_cortex.skills.consult_documents import (CONSULT_DOCUMENTS, MAX_TITLE_CHARS, META_DOCUMENTS_ACCESS,
+                                                   consult_documents_manifest)
 from tests.unit.company_documents_support import CAVE, GYM, RIVAL, RULES, WALL
-from tests.unit.documents_support import MODEL_A, KeyedEmbedder, axis, publish, store
+from tests.unit.documents_support import MODEL_A, KeyedEmbedder, SpyStore, axis, publish, store
 
 EN = DidYouMeanWording("I found nothing on {what}. Did you mean: {options}?", "that")
 ES = DidYouMeanWording("Nada sobre {what}. ¿Quisiste decir: {options}?", "eso")
@@ -528,6 +530,104 @@ async def test_from_the_reading_to_the_section_that_was_picked():
     section = picked("the rope one", kept["options"], AnswerRules(YES, NO, {}, shared_words))
     _, read = await one_turn("the rope one", query=section, section=section)
     assert "about 0" in read and "about 1" not in read
+
+
+def _exam(doc):
+    return doc.title.startswith("Exam")
+
+
+ASKED = "rope parking tonight"           # a title with «parking» in it is closer than one without
+CARE = (GYM, "Care", ("Rope drying after a long wet winter", "Shoes"), ["STAFF@GUIDE"])
+
+
+async def reading(documents, *, vector=None, change=None, **kw):
+    """``(what the record has, the store's searches)`` of one real reading that found nothing."""
+    view = await shelf(*documents)
+    spy = SpyStore(view)
+    made = await documents_for_turn(spy, **{**dict(
+        settings=SETTINGS, embedder=KeyedEmbedder({ASKED: vector} if vector else None), user_text=ASKED,
+        company_id=GYM, persona_id="GUIDE", role="STAFF", room=None, seal=OPEN, withheld=_exam), **kw})
+    if change:
+        made.source._inner = build_dispatcher([consult_documents_manifest("x", sections=True)], metadata={
+            META_DOCUMENTS_ACCESS: replace(made.access, **change)})
+    result = await made.source.execute(CONSULT_DOCUMENTS, {"query": ASKED})
+    [record] = made.records
+    assert record.outcome == "nothing_relevant" and str(result.output).startswith("Nothing in the documents")
+    names = await ask_shelf(view, withheld=_exam)
+    return turn(names, records=made.records), record, spy.searches
+
+
+@pytest.mark.parametrize("change", [None, {"candidates": 7}, {"limit": 1}], ids=["as it is", "candidates", "one passage"])
+@pytest.mark.parametrize("vector", [None, [0.7, *axis(5, 0.7)[1:]]], ids=["words", "vector"])
+@pytest.mark.parametrize("quizzes", [1, 4, 30])
+async def test_a_withheld_document_takes_no_place_of_another(quizzes, vector, change):
+    """However many of its passages are closer, the offer is the one of a shelf without it."""
+    exam = (GYM, "Exam parking", tuple(f"Rope {i}" for i in range(quizzes)), ["STAFF@GUIDE"])
+    offer, record, searches = await reading([exam, CARE], vector=vector, change=change)
+    alone, without, _ = await reading([CARE], vector=vector, change=change)
+    assert offer == alone == Offer(OFFERED, ("Rope drying after a long wet winter",), offer.asker)
+    assert record.suggested_sections == without.suggested_sections == offer.names
+    assert len(searches) <= 5
+    everything = await reading([exam, CARE], vector=vector, change=change, withheld=None)
+    assert "Rope 0" in str(everything[1].suggested_sections) or quizzes == 30
+    assert everything[1].suggested_sections != offer.names
+
+
+async def test_the_wider_search_is_the_same_search_and_no_deeper():
+    """Two passages a search: the sections are the two the meaning puts first, and not the ones behind them."""
+    care = (GYM, "Care", tuple(f"Rope {name}" for name in ("shop", "racks", "rules", "drying", "washing")), ["STAFF@GUIDE"])
+    exam = (GYM, "Exam parking", tuple(f"Rope {i}" for i in range(5)), ["STAFF@GUIDE"])
+    vector = [0.0, 0.0, 0.0, 0.5, 0.7, 0.5, 0.0, 0.0]
+    alone = await reading([care], vector=vector, change={"limit": 2})
+    beside = await reading([exam, care], vector=vector, change={"limit": 2})
+    assert beside[1].suggested_sections == alone[1].suggested_sections == ("Rope washing", "Rope drying")
+    assert [one["limit"] for one in beside[2]] == [2, 8] and beside[2][0]["vector"] == beside[2][1]["vector"]
+
+
+async def test_a_heading_nobody_may_be_told_takes_no_place_either():
+    rental = (GYM, "Rental parking", tuple(f"Rope: {who}@example.com" for who in ("ana", "bia", "eva")), ["STAFF@GUIDE"])
+    twin = (GYM, "Rental parking", ("Rope twin", "Rope other"), ["STAFF@GUIDE"])
+    offer, record, _ = await reading([rental, twin, CARE], change={"limit": 9})
+    assert offer.names == record.suggested_sections == ("Rope drying after a long wet winter",)
+    assert (await reading([rental, CARE], withheld=None))[0] == Offer(NOTHING_CLOSE)
+
+
+@pytest.mark.parametrize("answer", [True, None, 0, "false"], ids=["yes", "nothing", "zero", "a text"])
+async def test_only_false_lets_a_section_be_recorded(answer, caplog):
+    assert (await reading([CARE], withheld=lambda doc: answer))[1].suggested_sections == ()
+    assert (await reading([CARE], withheld=lambda doc: False))[1].suggested_sections != () and caplog.messages == []
+
+
+async def test_a_rule_or_a_wider_search_that_fails_records_no_section(caplog):
+    assert (await reading([CARE], withheld=boom))[1].suggested_sections == ()
+    assert caplog.messages == ["event=documents_names_unreadable error=KeyError"]
+
+    class Once(PersonaDocumentView):
+        async def search(self, *args, limit, **kw):
+            if limit > 3:
+                raise TimeoutError("Rope care")
+            return await super().search(*args, limit=limit, **kw)
+
+    st = (await shelf((GYM, "Exam answers", tuple(f"Rope {i}" for i in range(4)), ["STAFF@GUIDE"]), CARE))._inner
+    made = await documents_for_turn(Once(st, RULES, max_documents=50), settings=SETTINGS, embedder=KeyedEmbedder(),
+                                    user_text="", company_id=GYM, persona_id="GUIDE", role="STAFF", room=None, seal=OPEN,
+                                    withheld=_exam)
+    result = await made.source.execute(CONSULT_DOCUMENTS, {"query": "rope parking"})
+    assert result.ok and made.records[0].outcome == "nothing_relevant" and made.records[0].suggested_sections == ()
+    assert caplog.messages[1:] == ["event=consult_documents_search_failed error=TimeoutError"]
+
+
+async def test_the_rule_is_one_that_can_be_called_and_nobodys_by_default():
+    for odd in (False, "Exam", ()):
+        with pytest.raises(TypeError):
+            await reading([CARE], withheld=odd)
+    with pytest.raises(TypeError):
+        await reading([CARE], change={"suggestible": ["Care"]})
+    view = await shelf(CARE)
+    who = dict(embedder=KeyedEmbedder(), company_id=GYM, persona_id="GUIDE", role="STAFF", room=None, seal=OPEN)
+    assert (await documents_for_turn(view, settings=SETTINGS, **who)).access.suggestible is None
+    quiet = await documents_for_turn(view, settings=replace(SETTINGS, suggest_sections=False), withheld=boom, **who)
+    assert quiet.access.suggestible is None
 
 
 # ── the question ─────────────────────────────────────────────────────────────────────────────────

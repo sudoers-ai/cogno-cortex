@@ -37,7 +37,8 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   `event=consult_documents_embed_unavailable error=<ExceptionType|width>` when the
   question could not be embedded (the search degrades to words);
   `event=consult_documents_search_failed error=<ExceptionType>` when the document
-  store raised (the tool answers with an error);
+  store raised (the tool answers with an error; when it raised in the wider search for sections to suggest,
+  the answer stays and no section is recorded);
   `event=consult_documents_whole_read_failed error=<ExceptionType>` when reading a document
   WHOLE raised (the answer keeps the passages the search found; the record carries
   `whole_read_unavailable`);
@@ -53,7 +54,7 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   `event=documents_unreadable error=<ExceptionType>` when the store could not say what a reader may
   read (the turn goes on without `consult_documents`);
   `event=documents_names_unreadable error=<ExceptionType>` when nobody could say which names an asker may be
-  offered (no «did you mean» offers one);
+  offered (no «did you mean» offers one, or the reading records no section);
   `event=documents_name_search_failed error=<ExceptionType>` when the host's rule for names raised over the
   names of documents (only an equal name counts, for that one question);
   `event=documents_rooms_unreadable error=<ExceptionType>` when the groups of a company could not be
@@ -94,7 +95,7 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   `event=skill_name_repeated`, `event=skill_field_invalid`.
 - `cogno_cortex.dispatcher` — WARNING `event=skill_result_invalid`.
 - `cogno_cortex.skills.consult_documents` — the four `consult_documents_*` WARNINGs
-  above (six call sites): an exception TYPE or a width, never the question, a title or a
+  above (ten call sites): an exception TYPE or a width, never the question, a title or a
   passage.
 - `cogno_cortex.skills.web_search` — WARNING `web_search_pii_blocked`, `web_search_quota_exceeded`,
   `web_search_failed`; DEBUG `web_search_done`.
@@ -112,7 +113,7 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   `web_fetch_failed`; DEBUG `web_fetch_done`. The host NAME of the page (never its URL) is the one
   value of third-party origin a line carries: it is what an operator needs to see which site
   refused or failed.
-- `cogno_cortex.documents.turn` — WARNING `documents_unreadable`.
+- `cogno_cortex.documents.turn` — WARNING `documents_unreadable`, `documents_names_unreadable`.
 - `cogno_cortex.documents.did_you_mean` — WARNING `documents_names_unreadable`,
   `documents_name_search_failed`.
 - `cogno_cortex.documents.view` — INFO `documents_view_refused`.

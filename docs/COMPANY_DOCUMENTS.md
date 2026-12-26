@@ -78,7 +78,10 @@ heading of a section, and reads the answer. The name of a document says that it 
   persona, the role, the `room`, the `seal`. It is the only source of names. A rule that is absent or cannot
   be read gives none.
 - `withheld(document)` is the host's: is this a document whose name may not be offered? Only `False` says no,
-  and it has no default. A host that has none passes `every_name_may_be_offered`.
+  and it has no default. A host that has none passes `every_name_may_be_offered`. Give the same rule to
+  `documents_for_turn(withheld=…)`. There it is optional, and without it a document that is kept back still
+  takes one of the three places of a reading that found nothing: fewer sections are offered, which says that
+  something is there. With it the offer is the same with that document and without it.
 - `Offer.outcome` is `offered`, `nothing_close`, `not_allowed` or `too_vague`. It is for the host to count.
   The last three have the same empty question, no state and no block, so whoever asked cannot tell «you may
   not know» from «nothing is close».
@@ -134,6 +137,7 @@ measured on your data.
 | `ReaderRules(keyed_rooms=True)` | A room that presents its own key. Only for a store behind the view. |
 | `PersonaDocumentView(pass_other_keys=True)` | A key of another shape, handed to the store as it came. |
 | `withheld=every_name_may_be_offered` | A question may have the name of every document its asker reads. |
+| `documents_for_turn(…, suggest_sections=True)` with no `withheld` | A document kept back changes how many sections are offered. |
 | `OfferLife(any_age=True)` | An answer picks a name however old the question is. |
 | `seal=model_reads_every_document` | Every document its reader may read reaches the model. |
 | `KnowledgeShadow(answers=True)` | The text of the second path as the answer. |

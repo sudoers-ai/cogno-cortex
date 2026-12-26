@@ -23,15 +23,21 @@ import unicodedata
 from collections.abc import Callable, Iterable
 from typing import Any, Literal, Optional
 
-__all__ = ["KEY_HAS_BLANKS", "KEY_NOT_ONE_LINE", "KEY_TOO_LONG", "MIXED_ENTRIES", "TeacherKeyRefused",
-           "address_of_domain", "calendar_key_refusal", "email_domain", "how_teacher_matches", "is_email_key",
-           "name_set", "teacher_key_entries", "teacher_key_refusal", "teacher_matches", "whole_name"]
+__all__ = ["KEY_HAS_BLANKS", "KEY_IS_ALIAS", "KEY_NOT_ONE_LINE", "KEY_TOO_LONG", "MAIN_CALENDAR",
+           "MIXED_ENTRIES", "TeacherKeyRefused", "address_of_domain", "calendar_key_refusal", "email_domain",
+           "how_teacher_matches", "is_email_key", "name_set", "teacher_key_entries", "teacher_key_refusal",
+           "teacher_matches", "whole_name"]
 
 #: Why a key is not stored, a closed set.
 MIXED_ENTRIES = "mixed_entries"          # a list of addresses with something else in it
 KEY_NOT_ONE_LINE = "key_not_one_line"    # a line break, a tab or another control character
 KEY_TOO_LONG = "key_too_long"
 KEY_HAS_BLANKS = "key_has_blanks"        # a calendar's id has none
+KEY_IS_ALIAS = "key_is_alias"            # MAIN_CALENDAR, which is no calendar's id
+
+#: What Google calls the main calendar of whatever account is connected. As somebody's key it would be another
+#: calendar on the day another account is connected, so it is nobody's.
+MAIN_CALENDAR = "primary"
 
 _SEPARATORS = re.compile(r"[;,\s]+")
 _CONTROLS = frozenset({"Cc", "Zl", "Zp"})
@@ -106,6 +112,8 @@ def calendar_key_refusal(value: str, *, max_chars: int) -> Optional[str]:
         return KEY_NOT_ONE_LINE
     if " " in value:
         return KEY_HAS_BLANKS
+    if value.lower() == MAIN_CALENDAR:
+        return KEY_IS_ALIAS
     return KEY_TOO_LONG if len(value) > max_chars else None
 
 

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from cogno_cortex.google.people import (KEY_HAS_BLANKS, KEY_NOT_ONE_LINE, KEY_TOO_LONG, MIXED_ENTRIES, TeacherKeyRefused,
-                                        address_of_domain, calendar_key_refusal, email_domain, how_teacher_matches,
+from cogno_cortex.google.people import (KEY_HAS_BLANKS, KEY_IS_ALIAS, KEY_NOT_ONE_LINE, KEY_TOO_LONG, MIXED_ENTRIES,
+                                        TeacherKeyRefused, address_of_domain, calendar_key_refusal, email_domain, how_teacher_matches,
                                         is_email_key, name_set, teacher_key_entries, teacher_key_refusal, teacher_matches)
 
 
@@ -27,12 +27,13 @@ def test_an_entry_that_is_no_address_refuses_the_whole_list(raw, entry):
 
 
 def test_the_reasons_are_words_a_door_can_look_up():
-    assert (MIXED_ENTRIES, KEY_NOT_ONE_LINE, KEY_TOO_LONG, KEY_HAS_BLANKS) == (
-        "mixed_entries", "key_not_one_line", "key_too_long", "key_has_blanks")
+    assert (MIXED_ENTRIES, KEY_NOT_ONE_LINE, KEY_TOO_LONG, KEY_HAS_BLANKS, KEY_IS_ALIAS) == (
+        "mixed_entries", "key_not_one_line", "key_too_long", "key_has_blanks", "key_is_alias")
 
 
 @pytest.mark.parametrize("value, teacher, calendar", [
     ("Oda Brix", None, KEY_HAS_BLANKS), ("oda@example.org", None, None), ("x" * 15, None, None),
+    ("primary", None, KEY_IS_ALIAS), ("PRIMARY", None, KEY_IS_ALIAS), ("primary2", None, None), ("a@primary", None, None),
     ("x" * 16, KEY_TOO_LONG, KEY_TOO_LONG), ("a\nb", KEY_NOT_ONE_LINE, KEY_NOT_ONE_LINE),
     ("a\tb", KEY_NOT_ONE_LINE, KEY_NOT_ONE_LINE), ("a\u2028b", KEY_NOT_ONE_LINE, KEY_NOT_ONE_LINE),
     ("a\u2029b", KEY_NOT_ONE_LINE, KEY_NOT_ONE_LINE), ("a\x00b", KEY_NOT_ONE_LINE, KEY_NOT_ONE_LINE)], ids=repr)

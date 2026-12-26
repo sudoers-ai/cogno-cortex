@@ -2,7 +2,7 @@
 
 * A person who reads only their own gets the ONE calendar an administrator linked to them. Naming another is
   refused, and never answered with their own instead. Google has to answer with that same calendar: a key that
-  is an alias (``primary`` is whatever account is connected today) opens nothing.
+  is an alias (``primary`` is whatever account is connected today) opens nothing, and the door refuses it.
 * An event that is not plainly public is shown as busy, with its hours and nothing else. No event shows its
   description or who was invited.
 * The days are those of the company's zone, which is a parameter. An hour that Google wrote without a zone is
@@ -20,7 +20,7 @@ from urllib.parse import quote
 from cogno_cortex.google.access import OK, Answer, Page, WorkspaceAccess, plain, table, with_ids
 from cogno_cortex.google.api import GoogleClient, GoogleError
 from cogno_cortex.google.names import find_name
-from cogno_cortex.google.people import whole_name
+from cogno_cortex.google.people import MAIN_CALENDAR, whole_name
 
 __all__ = ["CALENDAR_AMBIGUOUS", "CALENDAR_NOT_FOUND", "CALENDAR_NOT_LINKED", "CALENDAR_NOT_YOURS",
            "agenda_window", "google_time", "list_calendars", "read_agenda"]
@@ -32,7 +32,6 @@ CALENDAR_AMBIGUOUS = "calendar_ambiguous"
 
 #: The visibilities whose event may be shown. Google leaves the field out for the calendar's own default.
 _SHOWN = frozenset({"default", "public"})
-_MAIN = "primary"
 _STAMP = re.compile(r"(\d{4}-\d\d-\d\d)[Tt](\d\d:\d\d:\d\d)(?:\.(\d{1,12}))?([Zz]|[+-]\d\d:\d\d)", re.ASCII)
 
 
@@ -99,9 +98,9 @@ async def _own(google: GoogleClient, access: WorkspaceAccess, page: Page,
 
 async def _any(google: GoogleClient, access: WorkspaceAccess, page: Page,
                wanted: str) -> "tuple[Mapping[str, Any], Optional[Answer]]":
-    if not wanted or wanted.lower() == _MAIN:
-        row = await google.read_one(f"users/me/calendarList/{_MAIN}")
-        return {**row, "id": plain(row.get("id")) or _MAIN}, None
+    if not wanted or wanted.lower() == MAIN_CALENDAR:
+        row = await google.read_one(f"users/me/calendarList/{MAIN_CALENDAR}")
+        return {**row, "id": plain(row.get("id")) or MAIN_CALENDAR}, None
     rows = with_ids(page, await google.read_all("users/me/calendarList", "items"))
     if wanted in rows:
         return rows[wanted], None

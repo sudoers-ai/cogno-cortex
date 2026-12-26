@@ -26,8 +26,8 @@ label, from the address they typed or from what they say (`google/people.py`):
   of all of them.
 - A name that two teachers of the account have opens neither. So does a name found in a list that was cut,
   because the second may be in the rest. An id or an address settles it.
-- A calendar's key is its id, and Google has to answer with that same id. An alias such as `primary` is
-  whatever account is connected today, so it opens nothing.
+- A calendar's key is its id, and Google has to answer with that same id. `primary` is whatever account is
+  connected today, so it opens nothing, and `calendar_key_refusal` says `key_is_alias` before it is stored.
 - Naming a calendar that is not theirs is refused. It is never answered with their own.
 
 The door that stores a key checks its shape with `teacher_key_entries`, `teacher_key_refusal` and

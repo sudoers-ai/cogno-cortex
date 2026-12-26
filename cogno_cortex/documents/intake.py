@@ -107,7 +107,8 @@ async def checked_extractor(make: "Callable[[], Any]", *,
     ``make`` builds an extractor that has ``await selfcheck(timeout_s=…)``, and raises ``ImportError`` when
     its package is missing. The file it will read is hostile, so what keeps it in is MEASURED from the
     inside: a door found open, or a check that did not finish, leaves the host without a PDF reader. Each
-    upload then says so, instead of a parser running with a door open and nobody knowing."""
+    upload then says so, instead of a parser running with a door open and nobody knowing. Both are an ERROR
+    in the log, because the package is there and does not do its work; a missing package is a WARNING."""
     try:
         extractor = make()
     except ImportError:
@@ -116,11 +117,11 @@ async def checked_extractor(make: "Callable[[], Any]", *,
     try:
         report = await extractor.selfcheck(timeout_s=timeout_s)
     except Exception as exc:  # noqa: BLE001 — a check that failed proves no door shut
-        log.warning("event=documents_extractor_unverified error=%s", type(exc).__name__)
+        log.error("event=documents_extractor_unverified error=%s", type(exc).__name__)
         return None, EXTRACTOR_UNVERIFIED
     doors = open_doors(report)
     if doors:
-        log.warning("event=documents_extractor_unsafe doors=%s", ",".join(doors))
+        log.error("event=documents_extractor_unsafe doors=%s", ",".join(doors))
         return None, EXTRACTOR_UNSAFE
     return extractor, EXTRACTOR_OK
 

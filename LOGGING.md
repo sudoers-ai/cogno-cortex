@@ -9,9 +9,12 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   `logging.getLogger("cogno_cortex").setLevel(logging.INFO)`.
 
 ## Level policy
-- **ERROR** — never emitted. The bus raises `SkillNotFoundError` / `RuntimeError`
-  (no provider); `CortexDispatcher` maps an unknown tool to a recoverable
-  `ToolResult(ok=False)`. The host decides how to surface failures.
+- **ERROR** — two lines only, from the check of a PDF reader before a host uses it:
+  `event=documents_extractor_unverified error=<ExceptionType>` when its self-check failed and
+  `event=documents_extractor_unsafe doors=<socket,raw_socket,open,memory,inherited>` when a door
+  measured open. The package is there and the host is left without its PDF reader. Nothing else is an
+  ERROR: the bus raises `SkillNotFoundError` / `RuntimeError` (no provider); `CortexDispatcher` maps an
+  unknown tool to a recoverable `ToolResult(ok=False)`. The host decides how to surface failures.
 - **WARNING** — recoverable issues only: `event=skill_import_failed file=<file|->
   error=<ExceptionType>` when a skill `.py` fails to import (the loader skips it and continues);
   `event=skill_load_failed skill=<folder|-> error=<ExceptionType>` when a skill's folder could not
@@ -51,9 +54,8 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   read (the turn goes on without `consult_documents`);
   `event=documents_rooms_unreadable error=<ExceptionType>` when the groups of a company could not be
   listed (no document may be kept to a room meanwhile);
-  `event=documents_extractor_absent`, `event=documents_extractor_unverified error=<ExceptionType>` and
-  `event=documents_extractor_unsafe doors=<socket,raw_socket,open,memory,inherited>` when the host is
-  left without its PDF reader: not installed, its self-check failed, or a door measured open;
+  `event=documents_extractor_absent` when the package that reads PDFs is not installed (the host has no
+  PDF reader);
   `event=documents_rate_raised configured=<n> minimum=<n>` when a configured rate was too low for the
   work to end in time.
 - **INFO** — `event=documents_view_refused op=<method> reason=<not_for_persona|shared_document>` when a
@@ -93,9 +95,9 @@ This library follows the Cogno house rule: **libraries emit, the host configures
 - `cogno_cortex.documents.view` — INFO `documents_view_refused`.
 - `cogno_cortex.documents.company` — WARNING `documents_rooms_unreadable`; INFO
   `documents_personas_expanded`.
-- `cogno_cortex.documents.intake` — WARNING `documents_extractor_absent`,
-  `documents_extractor_unverified`, `documents_extractor_unsafe`, `documents_rate_raised`. Of the
-  documents' lines none carries a company, a persona, a reader, an id, a title or a word of a document.
+- `cogno_cortex.documents.intake` — ERROR `documents_extractor_unverified`, `documents_extractor_unsafe`;
+  WARNING `documents_extractor_absent`, `documents_rate_raised`. Of the documents' lines none carries a
+  company, a persona, a reader, an id, a title or a word of a document.
 - `cogno_cortex.documents` and `cogno_cortex.documents.{readers,team,shadow}` — nothing.
 - `cogno_cortex`, `cogno_cortex.skills`, `cogno_cortex.skills._web`,
   `cogno_cortex.skills.search_history`, `cogno_cortex.skills.knowledge_search`,

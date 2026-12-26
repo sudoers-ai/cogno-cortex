@@ -75,14 +75,15 @@ def missing():
 
 @pytest.mark.parametrize("report,state,line", [
     (SHUT, EXTRACTOR_OK, []), ({**SHUT, "open": "allowed", "socket": "allowed"}, EXTRACTOR_UNSAFE,
-                               ["event=documents_extractor_unsafe doors=socket,open"]),
-    (TimeoutError("private"), EXTRACTOR_UNVERIFIED, ["event=documents_extractor_unverified error=TimeoutError"]),
-    (ImportError("private"), EXTRACTOR_ABSENT, ["event=documents_extractor_absent"])], ids=["ok", "unsafe", "unverified", "absent"])
+                               [("ERROR", "event=documents_extractor_unsafe doors=socket,open")]),
+    (TimeoutError("private"), EXTRACTOR_UNVERIFIED, [("ERROR", "event=documents_extractor_unverified error=TimeoutError")]),
+    (ImportError("private"), EXTRACTOR_ABSENT, [("WARNING", "event=documents_extractor_absent")])],
+    ids=["ok", "unsafe", "unverified", "absent"])
 async def test_an_extractor_is_used_when_it_was_measured_shut(report, state, line, caplog):
     made = Extractor(report)
     got = await checked_extractor(missing if state == EXTRACTOR_ABSENT else lambda: made, timeout_s=2.5)
     assert got == ((made if state == EXTRACTOR_OK else None), state)
-    assert caplog.messages == line
+    assert [(record.levelname, record.getMessage()) for record in caplog.records] == line
 
 
 @pytest.mark.parametrize("raw,rate", [

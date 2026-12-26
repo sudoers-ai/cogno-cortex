@@ -47,7 +47,8 @@ A panel and a conversation call the same `CompanyDocuments`. Each change is one 
 or indexed again. Three questions about a document are the host's and have to be answered, `None` included:
 
 - `one_persona(title)`: does it stay with one persona? Only `False` says no.
-- `never_read_by(title)`: which profiles may never read it?
+- `never_read_by(title)`: which profiles may never read it? Asked for a new document, for new readers and for
+  new targets.
 - `is_target(side)`: is the persona side of a label a narrower place inside a persona, such as one course?
 
 `company_rooms` returns `None` when the groups could not be read. Hand its keys over as `known_rooms`: over

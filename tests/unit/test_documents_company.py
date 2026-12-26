@@ -218,6 +218,22 @@ async def test_a_document_of_one_persona_has_no_target():
     assert error.value.reason == ONE_PERSONA
 
 
+async def test_a_document_that_no_room_may_read_opens_to_no_target():
+    """A target is read by its rooms, so it gives a reader like any other."""
+    forbidding = company(one_persona=None)
+    st, waiver = await one("OWNER@GUIDE", title="Waiver of risk")
+    with pytest.raises(InvalidProfiles) as error:
+        await forbidding.set_targets(st, GYM, waiver, ["GUIDE/knots"], known=["GUIDE/knots"])
+    assert error.value.reason == FORBIDDEN_READER and await labels_of(st, waiver.id) == ("OWNER@GUIDE",)
+    with pytest.raises(CompanyDocumentError):
+        await forbidding.set_targets(st, GYM, waiver, ["GUIDE/new"], known=["GUIDE/knots"])
+    allowed = company(one_persona=None, never_read_by=lambda title: ("VISITOR",))
+    assert await allowed.set_targets(st, GYM, waiver, ["GUIDE/knots"], known=["GUIDE/knots"])
+    marked = await st.get_document(company_owner_key(GYM), waiver.id)
+    assert await forbidding.set_targets(st, GYM, marked, [], known=None)
+    assert await labels_of(st, waiver.id) == ("OWNER@GUIDE",)
+
+
 # ── a new document, the list, the deletion ───────────────────────────────────────────────────────
 
 def test_the_labels_a_new_document_is_created_with():

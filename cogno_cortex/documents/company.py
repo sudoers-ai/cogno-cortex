@@ -78,8 +78,9 @@ class CompanyDocuments:
     * ``readers``: the host's :class:`~cogno_cortex.documents.readers.ReaderRules`.
     * ``one_persona(title)``: is this a document that stays with ONE persona and is never marked for all?
       Only ``False`` says no.
-    * ``never_read_by(title)``: the profiles this document may never be opened to. Every path that writes
-      readers asks. If it raises, nothing is written.
+    * ``never_read_by(title)``: the profiles this document may never be opened to. Every method that chooses
+      who reads asks: :meth:`new_labels`, :meth:`set_readers` and, because the rooms of a target are readers
+      too, :meth:`set_targets`. If it raises, nothing is written.
     * ``is_target(persona_side)``: does the persona side of a label name a TARGET instead of a persona? A
       target is a narrower place inside a persona (one season, one course) whose rooms read documents of
       their own. Only ``True`` says yes.
@@ -247,13 +248,16 @@ class CompanyDocuments:
                           known: "Optional[Iterable[str]]") -> bool:
         """The targets whose rooms read ``doc``, all of them; none clears them. Its readers and its personas
         stay. A target must be one of ``known`` (``None``: nobody could say) and be one to ``is_target``. A
-        document that stays with one persona has no target."""
+        document that stays with one persona has no target, and one that no room may read gains none
+        (:class:`InvalidProfiles`)."""
         if self._one_persona_only(getattr(doc, "title", "")):
             raise CompanyDocumentError(ONE_PERSONA)
         wanted = {str(target or "").strip() for target in targets or ()}
         if wanted and (known is None or self.is_target is None or not wanted <= set(known)
                        or any(self.is_target(target) is not True for target in wanted)):
             raise CompanyDocumentError(INVALID_TARGETS)
+        if wanted:
+            self.refuse_readers(getattr(doc, "title", ""), [self.readers.room])
         plain, _ = self.split_targets(doc.profiles)
         labels = {persona_label(self.readers.room, target) for target in wanted}
         return await self._write(store, company_id, doc, {*plain, *labels})

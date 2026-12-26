@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import threading
 from datetime import date, datetime, timezone
 
 import pytest
@@ -51,7 +52,7 @@ class Office:
     def desk(self, **changed) -> ReportDesk:
         return ReportDesk(**{"company_id": POTTERY, "caller_id": "u7", "role": "COACH", "readers": {"COACH", "CHIEF"},
                              "forms": {kind: self.form(kind) for kind in KINDS}, "publish": self.publish, "clock": self.clock,
-                             "texts": REPORT, **changed})
+                             "max_days": 31, "texts": REPORT, **changed})
 
 
 async def export(desk, **args):
@@ -87,6 +88,35 @@ async def test_what_is_refused_before_a_row_is_read(changed, args, outcome):
     assert (office.asked, office.kept, office.ticks) == ([], [], 0)
 
 
+@pytest.mark.parametrize("first, last, status", [
+    ("2031-03-01", "2031-03-31", "success"), ("2031-03-01", "2031-04-01", "error"), ("0001-01-01", "9999-12-31", "error")],
+                         ids=["the longest", "one day more", "all the days there are"])
+async def test_a_period_longer_than_the_longest_is_refused_before_a_row_is_read(first, last, status):
+    office = Office()
+    said = await export(office.desk(), date_from=first, date_to=last)
+    assert said.status == status
+    if status == "error":
+        assert (said.payload, said.metadata["outcome"]) == ("range_too_long|31", "range_too_long")
+        assert (office.asked, office.kept, office.ticks) == ([], [], 0)
+
+
+@pytest.mark.parametrize("days", [0, -1, True, None, "31", 1.5, float("inf")], ids=repr)
+def test_a_longest_period_that_is_no_number_of_days(days):
+    with pytest.raises(ValueError, match="^max_days is a whole number above zero$"):
+        Office().desk(max_days=days)
+
+
+async def test_the_others_are_answered_while_a_page_is_drawn():
+    office, loop, answered = Office(), asyncio.get_running_loop(), threading.Event()
+
+    def slow(rows, at):
+        loop.call_soon_threadsafe(answered.set)         # one of the others, whose turn comes only if the loop goes on
+        assert answered.wait(10)
+        return b"%PDF"
+    said = await export(office.desk(forms={"statement": ReportForm(office.form("statement").read, slow, "x.pdf")}))
+    assert (said.status, office.kept[0].content) == ("success", b"%PDF")
+
+
 async def test_a_period_nobody_gave_is_no_period():
     tool = ExportReportTool()
     assert (tool.date_from, tool.date_to) == ("", "")
@@ -108,7 +138,8 @@ async def test_each_company_and_each_person_gets_their_own_rows():
     assert [file.company_id for file in office.kept] == [POTTERY, RIVAL, POTTERY]
 
 
-@pytest.mark.parametrize("where", ["read", "render", "publish", "clock", "naive clock", "no address", "blank address", "no text"])
+@pytest.mark.parametrize("where", ["read", "render", "publish", "clock", "naive clock", "no address", "blank address", "no text",
+                                   "no more"])
 async def test_only_an_address_is_a_success(where, caplog):
     office = Office()
 
@@ -125,10 +156,11 @@ async def test_only_an_address_is_a_success(where, caplog):
     form = office.form("statement")
     changed = {"read": {"forms": {"statement": ReportForm(broken, form.render, "x.pdf")}},
                "render": {"forms": {"statement": ReportForm(form.read, broken_now, "x.pdf")}},
+               "no more": {"forms": {"statement": ReportForm(form.read, lambda rows, at: next(iter(())), "x.pdf")}},
                "publish": {"publish": broken}, "clock": {"clock": broken_now}, "naive clock": {"clock": lambda: datetime(2031, 3, 4)},
                "no address": gives(None), "blank address": gives("  "), "no text": gives(b"https://x")}[where]
     with caplog.at_level(logging.DEBUG):
-        said = await export(office.desk(**changed))
+        said = await asyncio.wait_for(export(office.desk(**changed)), 30)
     assert (said.status, said.payload, said.metadata) == ("error", "failed", {"kind": "statement", "outcome": "failed"})
     raised = {"naive clock": ["ValueError"], "no address": [], "blank address": [], "no text": []}.get(where, ["RuntimeError"])
     assert [(r.levelname, r.getMessage()) for r in caplog.records] == [
@@ -197,7 +229,7 @@ def test_nothing_of_the_desk_has_a_default(name):
 def test_the_words_a_host_keys_its_tables_by_and_what_a_repr_shows():
     assert (KINDS, META_REPORT_DESK, ExportReportTool(**WEEK).name) == (("statement", "agenda"), "report_desk", "export_report")
     shown = repr(Office().desk())
-    assert [name for name in ReportDesk.__dataclass_fields__ if f"{name}=" in shown] == ["company_id", "role", "readers"]
+    assert [name for name in ReportDesk.__dataclass_fields__ if f"{name}=" in shown] == ["company_id", "role", "readers", "max_days"]
 
 
 def test_the_forms_of_a_desk_are_a_copy():
@@ -268,7 +300,7 @@ def test_the_manifest_says_that_it_waits_for_a_yes():
 
 def test_every_refusal_has_a_text():
     for outcome in OUTCOMES - {"ok"}:
-        assert REPORT.say(outcome) == outcome
+        assert REPORT.say(outcome, days=31) == outcome + ("|31" if outcome == "range_too_long" else "")
 
 
 async def test_the_renderers_of_this_library_fit():

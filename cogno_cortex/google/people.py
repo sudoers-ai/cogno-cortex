@@ -18,6 +18,7 @@ Every refusal is a code, for the host to say in its own words. Nothing here logs
 
 from __future__ import annotations
 
+import math
 import re
 import unicodedata
 from collections.abc import Callable, Iterable
@@ -25,8 +26,8 @@ from typing import Any, Literal, Optional
 
 __all__ = ["KEY_HAS_BLANKS", "KEY_IS_ALIAS", "KEY_NOT_ONE_LINE", "KEY_TOO_LONG", "MAIN_CALENDAR",
            "MIXED_ENTRIES", "TeacherKeyRefused", "address_of_domain", "calendar_key_refusal", "email_domain",
-           "how_teacher_matches", "is_email_key", "name_set", "teacher_key_entries", "teacher_key_refusal",
-           "teacher_matches", "whole_name"]
+           "how_teacher_matches", "is_email_key", "name_set", "positive", "teacher_key_entries",
+           "teacher_key_refusal", "teacher_matches", "whole_name"]
 
 #: Why a key is not stored, a closed set.
 MIXED_ENTRIES = "mixed_entries"          # a list of addresses with something else in it
@@ -52,6 +53,14 @@ def name_set(parameter: str, names: Any) -> "frozenset[str]":
     if isinstance(names, str) or not all(isinstance(name, str) and name.strip() for name in given):
         raise TypeError(f"{parameter} is a set of names")
     return frozenset(given)
+
+
+def positive(name: str, value: Any, *, whole: bool = True) -> None:
+    """``ValueError`` unless ``value`` is a number above zero: a whole one, or any that is finite."""
+    kinds: Any = int if whole else (int, float)
+    if isinstance(value, bool) or not isinstance(value, kinds) or not 0 < value or (
+            isinstance(value, float) and not math.isfinite(value)):
+        raise ValueError(f"{name} is a {'whole ' if whole else ''}number above zero")
 
 
 class TeacherKeyRefused(ValueError):

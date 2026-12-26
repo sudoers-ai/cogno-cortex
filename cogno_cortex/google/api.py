@@ -22,7 +22,6 @@ Requires the ``web`` extra (``pip install "cogno-cortex[web]"``).
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
@@ -32,6 +31,8 @@ try:
     import anyio            # httpx's own dependency: whoever has the client has it
 except ImportError as exc:
     raise ImportError("cogno_cortex.google needs httpx: pip install \"cogno-cortex[web]\"") from exc
+
+from cogno_cortex.google.people import positive
 
 __all__ = [
     "CALENDAR_API", "CLASSROOM_API", "DRIVE_API", "GOOGLE_FORBIDDEN", "GOOGLE_NOT_CONNECTED",
@@ -85,14 +86,6 @@ class GoogleUsage:
 
     operation: str
     requests: int
-
-
-def positive(name: str, value: Any, *, whole: bool = True) -> None:
-    """``ValueError`` unless ``value`` is a number above zero: a whole one, or any that is finite."""
-    kinds: Any = int if whole else (int, float)
-    if isinstance(value, bool) or not isinstance(value, kinds) or not 0 < value or (
-            isinstance(value, float) and not math.isfinite(value)):
-        raise ValueError(f"{name} is a {'whole ' if whole else ''}number above zero")
 
 
 @dataclass(frozen=True)

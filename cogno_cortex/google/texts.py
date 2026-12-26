@@ -87,6 +87,7 @@ WORKSPACE_TEXTS: "Mapping[str, tuple[str, ...]]" = MappingProxyType({
 REPORT_TEXTS: "Mapping[str, tuple[str, ...]]" = MappingProxyType({
     "tool": (), "arg_kind": (), "arg_date_from": (), "arg_date_to": (),
     "not_allowed": (), "not_configured": (), "no_caller": (), "bad_range": (), "inverted_range": (),
+    "range_too_long": ("days",),      # the longest period there is a report of
     "failed": (),
 })
 

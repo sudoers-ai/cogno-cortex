@@ -10,6 +10,8 @@ the file and gives its address.
   not when the desk is built.
 * **Whose rows they are is part of the question.** The source is asked with the company, the person AND their
   role, so that one who reads only their own rows gets only those. A person nobody could name is refused.
+* **A report has an end.** A period of more than ``max_days`` days is refused before a row is read, and the page
+  is drawn in a thread, so the others are answered meanwhile.
 * **An address is the only success.** A source, a page or a store that fails, or a blank address, is
   ``failed``.
 
@@ -20,6 +22,7 @@ address nor the dates.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from collections.abc import Awaitable, Callable, Iterable, Mapping
@@ -29,7 +32,7 @@ from types import MappingProxyType
 from typing import Any, Literal, Optional, get_args
 
 from cogno_cortex.base import BaseTool, ToolContext
-from cogno_cortex.google.people import name_set
+from cogno_cortex.google.people import name_set, positive
 from cogno_cortex.google.texts import ReportTexts
 from cogno_cortex.types import SkillManifest, SkillResult
 
@@ -48,7 +51,7 @@ KINDS: "tuple[str, ...]" = get_args(ReportKind)
 
 #: Every ``outcome`` there is, and all but the first are refusals said by the text of the same name.
 OUTCOMES: "frozenset[str]" = frozenset({"ok", "not_allowed", "not_configured", "no_caller", "bad_range",
-                                        "inverted_range", "failed"})
+                                        "inverted_range", "range_too_long", "failed"})
 
 _DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
@@ -79,7 +82,8 @@ class ReportFile:
 @dataclass(frozen=True)
 class ReportForm:
     """How one kind of report is made: ``read`` gives its rows, ``render(rows, generated_at)`` its bytes and
-    ``filename`` its name. The renderers of :mod:`cogno_cortex.skills.pdf_docs` fit, with labels of yours."""
+    ``filename`` its name. ``render`` runs in a thread, so it touches nothing of the event loop. The renderers of
+    :mod:`cogno_cortex.skills.pdf_docs` fit, with labels of yours."""
 
     read: "Callable[[ReportRequest], Awaitable[Any]]" = field(repr=False)
     render: "Callable[[Any, datetime], bytes]" = field(repr=False)
@@ -95,6 +99,7 @@ class ReportDesk:
     * ``forms`` has the form of each of :data:`KINDS`. A kind without one is ``not_configured``.
     * ``publish`` keeps the file and gives the address it is served at, or ``None`` when the host has nowhere
       to serve it, which is ``not_configured`` too.
+    * ``max_days``: the days of the longest period, its two ends included. More is ``range_too_long``.
     * ``clock`` gives the present instant, with its zone."""
 
     company_id: str
@@ -103,6 +108,7 @@ class ReportDesk:
     readers: "frozenset[str]"
     forms: "Mapping[str, ReportForm]" = field(repr=False)
     publish: "Optional[Callable[[ReportFile], Awaitable[str]]]" = field(repr=False)
+    max_days: int
     clock: "Callable[[], datetime]" = field(repr=False)
     texts: ReportTexts = field(repr=False)
 
@@ -110,6 +116,7 @@ class ReportDesk:
         object.__setattr__(self, "readers", name_set("readers", self.readers))
         if not isinstance(self.texts, ReportTexts):
             raise TypeError("texts is a ReportTexts")
+        positive("max_days", self.max_days)
         if unknown := set(self.forms) - set(KINDS):
             raise ValueError(f"there is no such report ({len(unknown)} unknown)")
         object.__setattr__(self, "forms", MappingProxyType(dict(self.forms)))
@@ -121,6 +128,15 @@ def _day(value: Any) -> Optional[date]:
         return date.fromisoformat(text) if _DAY.fullmatch(text) else None
     except ValueError:
         return None
+
+
+def _draw(form: ReportForm, rows: Any, now: datetime) -> bytes:
+    """The page, in the thread that draws it. A ``StopIteration`` is not handed over from one thread to another,
+    and whoever waits for the page would wait for ever, so it leaves as another error."""
+    try:
+        return form.render(rows, now)
+    except StopIteration as exc:
+        raise RuntimeError("the page was not drawn") from exc
 
 
 class ExportReportTool(BaseTool):
@@ -146,7 +162,7 @@ class ExportReportTool(BaseTool):
         if not isinstance(desk, ReportDesk):
             return self._end("not_configured", "Reports are not available.")
         outcome, url = await self._export(desk)
-        return self._end(outcome, url if outcome == "ok" else desk.texts.say(outcome))
+        return self._end(outcome, url if outcome == "ok" else desk.texts.say(outcome, days=desk.max_days))
 
     async def _export(self, desk: ReportDesk) -> "tuple[str, str]":
         """How it ended, and the address when it is ``ok``. The role is asked first: who may not have a report
@@ -165,12 +181,14 @@ class ExportReportTool(BaseTool):
             return "bad_range", ""
         if end < start:
             return "inverted_range", ""
+        if (end - start).days >= desk.max_days:
+            return "range_too_long", ""
         try:
             now = desk.clock()
             if now.utcoffset() is None:
                 raise ValueError("the clock has no time zone")
             rows = await form.read(ReportRequest(desk.company_id, caller, role, start, end))
-            content = form.render(rows, now)
+            content = await asyncio.to_thread(_draw, form, rows, now)
             url = await desk.publish(ReportFile(desk.company_id, form.filename, "application/pdf", content,
                                                 now))
         except Exception as exc:  # noqa: BLE001 (a callable of the host's: its text may quote a row)

@@ -107,6 +107,9 @@ call, the person is asked, and it runs after the yes. Nothing is made before tha
 drawn. The source is asked with the company, the person and their role, so that
 someone who reads only their own rows gets those. An address is the only success.
 
+`max_days` is the longest period there is a report of: a longer one is `range_too_long`, and not a row is read. The
+page is drawn in a thread, so a long one keeps nobody else waiting.
+
 ## What a host counts
 
 Each call that sent a request leaves a `GoogleRecord` in `access.records`; `report_google_usage` hands them to

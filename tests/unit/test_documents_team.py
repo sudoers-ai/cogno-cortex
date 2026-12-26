@@ -65,7 +65,8 @@ async def test_without_a_store_or_a_company_nothing_is_read(change):
     assert (await call(CompanyDocumentsTool(), desk(st, **change)))[:2] == ("error", WORDS.unavailable)
 
 
-@pytest.mark.parametrize("arrangers", [{"CHIEF"}, {"OWNER", "ROOM"}, {"OWNER", "VISITOR"}], ids=str)
+@pytest.mark.parametrize("arrangers", [{"CHIEF"}, {"OWNER", "ROOM"}, {"OWNER", "VISITOR"}],
+                         ids=lambda roles: "+".join(sorted(roles)))
 def test_the_arrangers_are_declared_roles_and_never_the_least(arrangers):
     with pytest.raises(ValueError):
         desk(None, arrangers=frozenset(arrangers))

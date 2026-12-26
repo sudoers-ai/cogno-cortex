@@ -289,7 +289,9 @@ def test_two_words_in_a_row_name_a_document(text, named):
 
 
 @pytest.mark.parametrize("change", [{"offered": None}, {"offered": ["reply"]}, {"rows": None}, {"rows": lambda o: 1 / 0},
-                                    {"outline": ()}, {"outline": None}], ids=repr)
+                                    {"outline": ()}, {"outline": None}],
+                         ids=["nothing offered", "another tool offered", "no rows", "rows that raise", "an empty outline",
+                              "no outline"])
 def test_a_question_without_an_answer_is_no(change):
     kw = {"outline": OUTLINE, "offered": [CONSULT_DOCUMENTS], "rows": rows, **change}
     assert names_a_document(kw["outline"], "belay manual", offered=kw["offered"], rows=kw["rows"]) is False

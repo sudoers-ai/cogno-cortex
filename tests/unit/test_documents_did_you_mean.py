@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 import math
+import random
 import re
 import sys
 import time
@@ -628,6 +629,24 @@ async def test_a_heading_nobody_may_be_told_takes_no_place_either():
     offer, record, _ = await reading([rental, twin, CARE])
     assert offer.names == record.suggested_sections == ("Rope drying after a long wet winter",)
     assert (await reading([rental, CARE], change={"suggestible": None}))[0] == Offer(NOTHING_CLOSE)
+
+
+@pytest.mark.parametrize("spoil", [lambda i: f"{i}@example.com", lambda i: f"{i}\u200b", lambda i: f"{i}" + "x" * MAX_TITLE_CHARS],
+                         ids=["personal data", "a character nobody sees", "longer than a title"])
+async def test_on_any_shelf_the_offer_is_the_one_without_those_headings(spoil):
+    """Generated shelves, with the three passages a reading really has: one to nine headings nobody may be told,
+    as close to the question as the ones that may be offered, or closer. The names are compared as a set: these
+    all score alike or almost, and what a tie puts first is the store's."""
+    rng, differs = random.Random(5), 0
+    words = ("shop", "racks", "rules", "drying", "washing", "repairs")
+    for _ in range(40):
+        clean = (GYM, "Care", tuple(f"Rope {word}" for word in rng.sample(words, rng.randint(2, 3))), ["STAFF@GUIDE"])
+        spoilt = [(GYM, f"Parking {n}", tuple(f"Rope {spoil(10 * n + i)}" for i in range(rng.randint(1, 3))), ["STAFF@GUIDE"])
+                  for n in range(rng.randint(1, 3))]
+        offer, record, searches = await reading([*spoilt, clean])
+        assert searches[0]["limit"] == 3
+        differs += not set(offer.names) == set(record.suggested_sections) == set(clean[2])
+    assert differs == 0
 
 
 @pytest.mark.parametrize("answer", [True, None, 0, "false"], ids=["yes", "nothing", "zero", "a text"])

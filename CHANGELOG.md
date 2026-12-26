@@ -3,6 +3,24 @@
 ## Unreleased
 
 ### Added
+- **`cogno_cortex.documents.did_you_mean`** (extra `documents`): «Did you mean: A / B?» after a search of a
+  company's documents that found nothing, and the reading of the answer. The name of a document says that it
+  exists, so `readable_names` is the only source of names and asks the store as ONE asker (company, persona,
+  role, room, seal), with a `withheld` of the host's for the documents whose name may not be offered; none of
+  them has a default, and a rule that is absent or cannot be read gives no name. `offer_for_turn` decides for
+  one turn: the sections the reading itself cut, or the headings close to what the person wrote that
+  `consult_documents` was seen to open. An `Offer` is
+  `offered`, `nothing_close`, `not_allowed` or `too_vague`; the last three show the asker the same nothing.
+  Closeness is a `search_name` of the host; without one only an equal name counts, and `shared_words` (whole
+  words after one fold of accents and case) is passed by name. At most 3 names, and names that fit alike go
+  together or not at all.
+- The question and what the models read are tables the host fills (`DidYouMeanWording`, `AnswerWording`), and
+  what the person wrote is quoted only through a `guard`. `offer_record`, `pending_offer` and `carry_offer` keep
+  the names for the next message of the same reader, inside an `OfferLife` and while each of them may still be
+  told; `picked` says in code which one was chosen, by its name or by a message that is only its
+  place in the list («2», «the 2nd»). Two new WARNING lines, `documents_names_unreadable` and `documents_name_search_failed`, carry the
+  class of the error only. Contract: `docs/COMPANY_DOCUMENTS.md`; wiring:
+  `docs/HOST_INTEGRATION.md` § 12.
 
 - **`search_history`** (`cogno_cortex.skills.search_history`, no extra): the executor searches what
   THIS contact said before, through a `HistorySearcher` the host injects. One dated line per hit, at
@@ -62,6 +80,12 @@
   Contract: `docs/GOOGLE_ACCOUNT.md`; wiring: `docs/HOST_INTEGRATION.md` § 13.
 
 ### Changed (stricter: read this before upgrading)
+- **`documents_for_turn(withheld=…)`** and **`DocumentsAccess.suggestible`**: the documents whose name may not be
+  offered, and the headings nobody may be told, take no place among the sections a reading that found nothing
+  records. **Breaking:** `withheld` is REQUIRED with `TurnSettings(suggest_sections=True)`, and a call without it is
+  a `TypeError`; a host that keeps no name back passes `every_name_may_be_offered`. `suggestible` is `None` by
+  default, and then nothing changes. One limit: a document kept back that was indexed by another embedder still
+  changes which sections are recorded.
 
 - **`discover()` refuses a `SKILL.md` whose header is there and cannot be read.** A title or any text
   before the first `---`, that line missing, a header that never closes or that is a list, a sentence or

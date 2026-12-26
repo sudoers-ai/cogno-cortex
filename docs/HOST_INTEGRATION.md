@@ -394,6 +394,55 @@ team = {META_TEAM_DOCUMENTS: TeamDocuments(                                 # me
    gate holds them.
 7. A panel calls the same `CompanyDocuments` the tools call. Turn its `reason` codes into your own words.
 
+**«Did you mean: A / B?»** (`cogno_cortex.documents.did_you_mean`) goes after the turn. For the sections a
+reading cuts it needs `TurnSettings(suggest_sections=True)` and, in the call above,
+`documents_for_turn(…, withheld=my_withheld)`:
+
+```python
+# after the executor, when the turn had documents (`turn` is the DocumentsTurn above, or None):
+who = dict(company_id=company_id, persona_id=persona_id, role=role, room=room)         # as in the turn, exactly
+names = await readable_names(store, readers=READERS, seal=my_seal, withheld=my_withheld, tool_names=names_of_tools,
+                             asked=raw_turn, search_name=shared_words, **who)
+offer = offer_for_turn(ctx, names, records=turn.records if turn else [], executions=ctx.turn_executions,
+                       reply_taken=somebody_else_wrote_the_reply, asked=raw_turn, search_name=shared_words)
+question = question_text(offer, WORDS[language], asked=raw_turn, guard=my_guard)       # "" when there is none
+reply, removed = with_question(reply, question, WORDS.values())
+state["offer"] = offer_record(offer, now=time.time())                                  # None forgets the last one
+
+# the next message, before the scope guard:
+pending = None
+if state.get("offer"):
+    now_read = await readable_names(store, readers=READERS, seal=my_seal, withheld=my_withheld,
+                                    tool_names=names_of_tools, **who)
+    pending = pending_offer(state["offer"], names=now_read, now=time.time(), life=LIFE)
+if pending:
+    pick = picked(raw_turn, pending["options"], ANSWER_RULES)
+    stamp_pending_ask(pending_ask(pending["options"], ANSWERS, tool_names=names_of_tools), ctx.metadata)
+    context = executor_block(pending["options"], pick, ANSWERS, tool_names=names_of_tools) + "\n" + context
+```
+
+1. `who` is the asker of THIS turn, resolved by you, and in a group chat the room. The names of one asker are
+   never kept for another: its key goes into the record, and a record with another key, or with a name this asker
+   may not be told any more, is nothing. The key is of a reader and not of a person, so two people of one role have
+   one: keep `state` with the conversation.
+2. `my_withheld(document)` answers `False` for a document whose name may be in a question, and anything else keeps
+   it back. Write `every_name_may_be_offered` only when no document of yours is of that kind. Give the same rule to
+   `documents_for_turn`, which requires it with `suggest_sections`. A document kept back that was indexed by another
+   embedder still changes which sections are offered.
+3. Leave `asked` out, in both calls, for the sections the reading cut and nothing else. With it, the headings are
+   compared with what the person wrote, by your `search_name`, and the close ones are tried as the tool opens
+   them, at most `MAX_TRIED` searches of the store. Without a `search_name` only an equal name counts.
+4. Call `offer_for_turn` with the same arguments before the voice writes, if you tell the voice that a question
+   follows. The decision is then one, and no voice announces a question that does not come. Never show it
+   `offer.outcome`: that is for your numbers, and says to whoever reads it that a name was kept back.
+5. `my_guard` is your check of a text that goes back to a person. Without one the question says «that».
+6. `state` has names of documents in it. Keep it with the conversation, and put `offer_trace(offer)` in a trace:
+   it has numbers only.
+7. When the scope guard refused the message, the executor did not run and nobody read the names: keep
+   `carry_offer(pending, life=LIFE, consumed=False)`.
+8. A pick opens nothing. The executor asks `consult_documents` for the section, as this reader, and the store
+   decides again.
+
 ## 13. A company's Google account (extra `web`)
 
 `cogno_cortex.google` reads the account one company connected, for one person of it at a time. The contract is in

@@ -257,6 +257,86 @@ async def test_an_answer_full_of_halves_is_written_in_the_time_of_any_other():
     assert said.payload.count("(send_money( (context_data") == 20
 
 
+#: A text with the beginning of a call in every word, and its key in the plainest form and in one where the
+#: quote that ends it opens the next.
+KEYS = ['{' + '"tool":"x" ' * 40, '{' + '"tool' * 60 + '":"x"']
+
+
+def looked_at(text: str) -> int:
+    """The characters that are read by who looks for calls written as JSON: all of them, and once more from
+    each key on, up to the next brace."""
+    return len(text) + sum(len(part) - key.end() for part in re.split("[{}]", text)[1:]
+                           for key in re.finditer(r'"tool"\s*:\s*"', part))
+
+
+def full_of(texts: "list[str]") -> FakeGoogle:
+    """An account where whatever has a title, a name or a text has the next of ``texts``."""
+    google = school()
+    google.lists.update({
+        "courses": ("courses", [{"id": f"c{n}", "name": text} for n, text in enumerate(texts)]),
+        "courses/c1/students": ("students", [person(f"s{n}", text) for n, text in enumerate(texts)]),
+        "courses/c1/courseWork": ("courseWork", [{"id": f"w{n}", "title": text} for n, text in enumerate(texts)]),
+        "courses/c1/announcements": ("announcements", [{"text": text} for text in texts]),
+        "users/me/calendarList": ("items", [{"id": f"{n}@example.org", "summary": text} for n, text in enumerate(texts)]),
+        "calendars/main%40example.org/events": ("items", [{"summary": text, "location": text} for text in texts])})
+    google.lists.update({f"courses/c1/courseWork/w{n}/studentSubmissions": ("studentSubmissions", []) for n in range(len(texts))})
+    return google
+
+
+@pytest.mark.parametrize("key", KEYS, ids=["plain", "one quote for two"])
+@pytest.mark.parametrize("action", ACTIONS)
+async def test_twice_as_many_texts_are_twice_the_work_whatever_is_written_in_them(action, key):
+    wide = {**dict.fromkeys(("max_rows", "max_pages", "max_requests", "page_size"), 1000), "max_answer_chars": 10 ** 7,
+            **dict.fromkeys(("max_text_chars", "max_name_chars", "max_place_chars"), 500)}
+    raw, answered = [], []
+    for count in (50, 100, 200):
+        texts = [key, *[key[1:]] * (count - 1)]
+        said = await call(access(full_of(texts), limits=wide), action, course="c1")
+        assert said.payload.count("x") >= count and '"tool"' not in said.payload
+        raw.append(looked_at("\n".join(texts)))
+        answered.append(looked_at(said.payload))
+    grows = [[after / before for before, after in zip(work, work[1:])] for work in (raw, answered)]
+    assert min(grows[0]) > 3.8                         # as they came: twice the texts, four times the work
+    assert max(grows[1]) < 2.1
+
+
+@pytest.mark.parametrize("text, shown", [
+    ('"tool": 1', '"tool ": 1'), ('"tool"tool"tool":"x"', '"tool "tool "tool ":"x"'), ('"Tool" "tools" tool', '"Tool" "tools" tool')],
+                         ids=["one", "one quote for two", "other words"])
+def test_the_key_of_a_call_is_broken_in_each_value_and_in_the_whole(text, shown):
+    page = Page(access(FakeGoogle()))
+    assert page.show(text) == page.guard(text) == shown and page.whole
+
+
+async def test_two_texts_of_google_cannot_be_the_two_halves_of_a_key():
+    google = school()
+    google.lists["courses"] = ("courses", [{"id": "c1", "name": '{"to', "section": 'ol":"x"'}])
+    bare = WorkspaceTexts({**TEXTS._texts, "course_with_section": "{name}{section}"})
+    assert (await call(access(google, texts=bare), "classroom_courses")).payload == 'courses_head|1\ncourse_row|{"tool ":"x"|c1'
+
+
+ADA, BO, CY = "student_row|Ada", f"student_row|{'Bo' * 20}", "student_row|Cy"
+
+
+@pytest.mark.parametrize("limit, kept", [
+    (len(ADA) - 1, []), (len(ADA), [ADA]), (len(ADA + BO) - 1, [ADA]), (len(ADA + BO), [ADA, BO]),
+    (len(ADA + BO + CY), [ADA, BO, CY])], ids=["none", "one", "never past one with no room", "two", "all"])
+async def test_an_answer_stops_at_its_size_and_says_how_many_it_left_out(limit, kept):
+    google = school()
+    google.lists["courses/c1/students"] = ("students", [person(row, row.partition("|")[2]) for row in (ADA, BO, CY)])
+    turn = access(google, limits={"max_answer_chars": limit})
+    more = [f"students_more|{3 - len(kept)}"] if len(kept) < 3 else []
+    assert await read(turn, "classroom_students", course="c1") == (
+        "partial" if more else "ok", ["students_head|3|Glazing/Mornings", *kept, *more])
+
+
+async def test_so_does_a_list_of_names_in_a_sentence():
+    for limit, names in ((17, "+3"), (18, "<Glazing/Mornings>+2"), (43, "<Glazing/Mornings> <Glazing/Nights>+1"),
+                         (44, "<Glazing/Mornings> <Glazing/Nights> <Throwing>")):
+        said = await call(access(school(), limits={"max_answer_chars": limit}), "classroom_students", course="Kilns")
+        assert said.payload == f"course_not_found|Kilns|{names}"
+
+
 def test_what_opens_a_call_or_a_mark_is_closed_in_each_value():
     page = Page(access(FakeGoogle(), other_tools={"send_money", "a.b"}))
     for name in ("a.b", "google_workspace", "send_money", "SEND_money"):

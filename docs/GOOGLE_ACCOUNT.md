@@ -59,9 +59,13 @@ of an `own_only` person, the window of the agenda, the token. A failure in that 
   machine's zone is never read, and an hour that comes without one is said to be unknown.
 - An event shows its title and its place only when Google says it is public or says nothing. Otherwise it is
   «busy», for every role. No event shows its description or its guests.
-- Whatever Google returns goes on one line, through the prompt guard, and is cut at a limit. The answer goes
+- Whatever Google returns goes on one line, through the prompt guard, and is cut at a limit: `max_name_chars`
+  for a name or a title, `max_text_chars` for an announcement, `max_place_chars` for a place. The answer goes
   through the guard once more, whole, because two names may hold one half of a call each. So a text of the
   host's that spells a call of one of the turn's tools, as in `[tool(…)]`, does not arrive as it was written.
+- An answer never has the key `"tool"`, which opens a call written as JSON: it arrives as `"tool "`. So the time
+  that looking for calls in an answer takes grows with its length and no faster, whoever wrote the titles in it.
+- An answer lists at most `max_rows` rows, and no more of them than have `max_answer_chars` characters in all.
 
 ### Texts
 

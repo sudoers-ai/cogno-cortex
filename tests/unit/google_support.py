@@ -40,7 +40,7 @@ TEXTS = WorkspaceTexts({**invented(WORKSPACE_TEXTS), "name": "<{name}>", "name_s
 REPORT = ReportTexts(invented(REPORT_TEXTS))
 
 LIMITS = dict(page_size=50, max_pages=4, max_requests=40, timeout_s=5.0, max_rows=20, max_names=10, max_close=3,
-              max_text_chars=60, max_name_chars=60, max_place_chars=30, default_days=7, max_days=31)
+              max_answer_chars=4000, max_text_chars=60, max_name_chars=60, max_place_chars=30, default_days=7, max_days=31)
 
 
 def person(user_id: str, name: str, email: str = "") -> dict:

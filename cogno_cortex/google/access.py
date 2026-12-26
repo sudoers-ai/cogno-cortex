@@ -22,8 +22,8 @@ from cogno_cortex.google.names import NameSearches, SearchName
 from cogno_cortex.google.people import Fold, name_set
 from cogno_cortex.google.texts import WorkspaceTexts
 
-__all__ = ["CALENDAR", "CLASSROOM", "GOOGLE_WORKSPACE", "OK", "PARTIAL", "Answer", "Page", "WorkspaceAccess",
-           "WorkspaceLimits", "WorkspaceRoles", "company_token", "plain", "table", "with_ids"]
+__all__ = ["CALENDAR", "CLASSROOM", "GOOGLE_WORKSPACE", "OK", "PARTIAL", "Answer", "Listing", "Page",
+           "WorkspaceAccess", "WorkspaceLimits", "WorkspaceRoles", "company_token", "plain", "table", "with_ids"]
 
 #: The name of the tool.
 GOOGLE_WORKSPACE = "google_workspace"
@@ -38,6 +38,8 @@ OK = "ok"
 PARTIAL = "partial"
 
 _BLANKS = re.compile(r"\s+")
+#: The key of a call written as JSON. Its last quote is looked at and not taken: it may open the key again.
+_CALL_KEY = re.compile(r'"tool(?=")')
 
 
 @dataclass(frozen=True)
@@ -75,6 +77,9 @@ class WorkspaceLimits:
     #: Rows one answer lists, and names one sentence does.
     max_rows: int
     max_names: int
+    #: Characters of those rows together, and of those names. The host's own sentences around them are not
+    #: counted.
+    max_answer_chars: int
     #: Names suggested for one that was not found.
     max_close: int
     #: Characters of an announcement, of any name or title, and of a place.
@@ -193,6 +198,26 @@ class Answer:
     read: bool = True
 
 
+class Listing:
+    """Rows as they come, until there are ``most`` of them or ``max_chars`` in all. The first that has no room
+    closes it, so what is ``kept`` is always a beginning, and ``left`` counts the others."""
+
+    def __init__(self, most: int, max_chars: int) -> None:
+        self.kept: "list[str]" = []
+        self.left = 0
+        self.full = False
+        self._most, self._room = most, max_chars
+
+    def add(self, row: str) -> None:
+        self._room -= len(row)
+        if self.full or self._room < 0:
+            self.full = True
+            self.left += 1
+            return
+        self.kept.append(row)
+        self.full = len(self.kept) >= self._most
+
+
 class Page:
     """The text of ONE answer: the host's sentences with Google's values in them.
 
@@ -225,18 +250,25 @@ class Page:
 
     def guard(self, text: str) -> str:
         """``text`` with nothing in it that a reader could take for a tool call or for the prompt itself. A
-        text that has no such thing comes back as it is."""
-        return sanitize_untrusted(text, self._tools)
+        text that has no such thing comes back as it is.
+
+        The key ``"tool"`` is broken wherever it is, before anybody looks for a call: a text with one in every
+        word is then read in the time of any other as long as it."""
+        return sanitize_untrusted(_CALL_KEY.sub('"tool ', text), self._tools)
+
+    def listing(self, most: int = 0) -> Listing:
+        """An empty list with the limits of an answer, or for ``most`` names."""
+        return Listing(most or self.limits.max_rows, self.limits.max_answer_chars)
 
     def names(self, labels: "Iterable[str]") -> str:
         """Labels already shown, as one list inside a sentence."""
-        each = list(labels)
-        if not each:
+        named = self.listing(self.limits.max_names)
+        for label in labels:
+            named.add(self.say("name", name=label))
+        if not named.kept and not named.left:
             return self.say("no_names")
-        kept = each[:self.limits.max_names]
-        text = self.say("name_separator").join(self.say("name", name=label) for label in kept)
-        rest = len(each) - len(kept)
-        return text + self.say("names_more", count=rest) if rest else text
+        text = self.say("name_separator").join(named.kept)
+        return text + self.say("names_more", count=named.left) if named.left else text
 
     def close(self, labels: "Iterable[str]") -> str:
         """The first of the names that are only near, as one list."""
@@ -244,11 +276,13 @@ class Page:
 
     def lines(self, head: str, rows: "Iterable[str]", total: int, more: str, *after: str) -> str:
         """``head``, the rows, the row that says how many of ``total`` were left out, and ``after``."""
-        kept = list(rows)[:self.limits.max_rows]
-        out = [head, *kept]
-        if total > len(kept):
+        listing = self.listing()
+        for row in rows:
+            listing.add(row)
+        out = [head, *listing.kept]
+        if total > len(listing.kept):
             self.whole = False
-            if left := self.say(more, count=total - len(kept)):
+            if left := self.say(more, count=total - len(listing.kept)):
                 out.append(left)
         return "\n".join([*out, *after])
 

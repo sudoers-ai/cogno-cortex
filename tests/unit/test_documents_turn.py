@@ -41,7 +41,7 @@ def settings(**kw) -> TurnSettings:
 
 async def offer(st, role="STAFF", **kw):
     base = dict(settings=settings(), embedder=KeyedEmbedder(), company_id=GYM, persona_id="GUIDE", role=role,
-                seal=None, user_text="tell me about ropes")
+                room=None, seal=None, user_text="tell me about ropes")
     return await documents_for_turn(PersonaDocumentView(st, RULES, max_documents=50), **{**base, **kw})
 
 
@@ -74,7 +74,7 @@ async def test_without_one_of_the_four_there_is_no_tool(missing, caplog):
     st, _ = await shelf(*SHELF)
     assert await offer(st, **missing) is None
     assert await documents_for_turn(None, settings=settings(), embedder=KeyedEmbedder(), company_id=GYM,
-                                    persona_id="GUIDE", role="STAFF", seal=None) is None
+                                    persona_id="GUIDE", role="STAFF", room=None, seal=None) is None
     assert caplog.messages == []
 
 
@@ -86,8 +86,20 @@ async def test_for_a_reader_who_is_nobody_the_store_is_not_asked(nobody, caplog)
         async def readable_documents(self, key, *, profile): heard.append(profile)
 
     assert await documents_for_turn(Listening(), settings=settings(), embedder=KeyedEmbedder(), company_id=GYM,
-                                    persona_id="GUIDE", seal=None, on_unreadable=lambda: heard.append("down"), **nobody) is None
+                                    persona_id="GUIDE", seal=None, on_unreadable=lambda: heard.append("down"),
+                                    **{"room": None, **nobody}) is None
     assert heard == [] == caplog.messages
+
+
+async def test_a_room_nobody_mentioned_is_an_error_and_not_a_private_conversation():
+    """Left out, it would read what the writer reads, and answer it to everybody in the room."""
+    st, _ = await shelf(("Payroll", ["OWNER@GUIDE"]), ("Chat rules", ["ROOM@GUIDE"]))
+    turn = dict(settings=settings(), embedder=KeyedEmbedder(), company_id=GYM, persona_id="GUIDE", role="OWNER", seal=None)
+    v = PersonaDocumentView(st, RULES, max_documents=50)
+    with pytest.raises(TypeError, match="room"):
+        await documents_for_turn(v, **turn)  # type: ignore[call-arg]
+    assert (await documents_for_turn(v, room="ROOM", **turn)).titles == ("Chat rules",)
+    assert (await documents_for_turn(v, room=None, **turn)).titles == ("Payroll",)
 
 
 async def test_the_seal_is_said_and_what_it_hides_is_not_there():
@@ -104,7 +116,7 @@ async def test_the_seal_is_said_and_what_it_hides_is_not_there():
     assert (await offer(st, "LEAD", seal=Sealed)).titles == ("Rota",)
     with pytest.raises(TypeError):
         await documents_for_turn(st, settings=settings(), embedder=KeyedEmbedder(), company_id=GYM,
-                                 persona_id="GUIDE", role="STAFF")  # type: ignore[call-arg]
+                                 persona_id="GUIDE", role="STAFF", room=None)  # type: ignore[call-arg]
 
 
 async def test_a_store_that_does_not_answer_hides_the_tool(caplog):
@@ -113,7 +125,7 @@ async def test_a_store_that_does_not_answer_hides_the_tool(caplog):
 
     heard = []
     common = dict(settings=settings(), embedder=KeyedEmbedder(), company_id=GYM, persona_id="GUIDE", role="STAFF",
-                  seal=None)
+                  room=None, seal=None)
     assert await documents_for_turn(Down(), on_unreadable=lambda: heard.append(1), **common) is None
     assert await documents_for_turn(Down(), **common) is None
     assert heard == [1]

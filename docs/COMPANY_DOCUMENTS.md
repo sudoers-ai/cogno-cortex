@@ -56,8 +56,10 @@ or indexed again. Three questions about a document are the host's and have to be
 ### One turn
 
 `documents_for_turn` returns `None` when this reader has nothing to read, and the tool is then not offered.
-`role` is the person's and `room` is the group chat's; a room's profile given as a role reads nothing. `seal`
-wraps the store to take out documents no model may read. It has no default: `seal=None` says there are none.
+`role` is the person's and `room` is the group chat's; a room's profile given as a role reads nothing. `room`
+has no default: `room=None` says the conversation is private, and a call that leaves it out is a `TypeError`.
+`seal` wraps the store to take out documents no model may read. It has no default: `seal=None` says there are
+none.
 
 Past `max_consults` the store is not touched and the model reads `turn_cap_message`. Each call leaves a
 record: `consult_trace` turns them into numbers and closed labels, and `report_consult_usage` hands each

@@ -96,7 +96,7 @@ class DocumentsTurn:
 
 
 async def documents_for_turn(store: Any, *, settings: TurnSettings, embedder: Any, company_id: str,
-                             persona_id: str, role: Optional[str], room: Optional[str] = None,
+                             persona_id: str, role: Optional[str], room: Optional[str],
                              seal: "Optional[Callable[[Any], Any]]", user_text: str = "",
                              tool_names: "Iterable[str]" = (),
                              build: "Callable[..., Any]" = build_dispatcher,
@@ -106,9 +106,10 @@ async def documents_for_turn(store: Any, *, settings: TurnSettings, embedder: An
 
     * ``role`` is the PERSON's, resolved by the host. A role nobody declared reads as the least privileged;
       a room's profile given as a role reads nothing.
-    * ``room`` is the profile of a group chat (:meth:`ReaderRules.room_profile`). With it the reader is the
-      room, whatever the role of who wrote: the whole room reads the answer. A value that is not a room's
-      reads nothing.
+    * ``room`` is the profile of the group chat this turn is in (:meth:`ReaderRules.room_profile`). With it
+      the reader is the room, whatever the role of who wrote: the whole room reads the answer. A value that is
+      not a room's reads nothing. ``None`` says the conversation is private, and that has to be said: with a
+      default, a host that forgot the room would read out what only the writer may read.
     * ``seal`` wraps the store so that the documents no model may read are not in it. ``None`` says the host
       has none, and that has to be said.
     * ``build`` makes the dispatcher from the manifests. A host that puts its own gate around every skill

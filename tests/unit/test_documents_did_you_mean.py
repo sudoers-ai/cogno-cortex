@@ -936,7 +936,7 @@ TWO = ["Rope care", "Rope storage"]
 
 @pytest.mark.parametrize("text,options,name", [
     ("the storage one", TWO, "Rope storage"), ("CÁRE", TWO, "Rope care"), ("rope", TWO, ""),
-    ("rope, the second", TWO, "Rope storage"), ("first", TWO, "Rope care"), ("1", TWO, "Rope care"),
+    ("rope, the second", TWO, ""), ("first", TWO, "Rope care"), ("1", TWO, "Rope care"),
     ("1.5", TWO, ""), ("first or second", TWO, ""), ("a terceira", TWO, ""), ("9", TWO, ""),
     ("À TERCEIRA", [*TWO, "Knots"], "Knots"), ("yes", TWO, ""), ("yes", ["Knots"], "Knots"), ("ok", ["Knots"], ""),
     ("no, the second", TWO, ""), ("no, storage", TWO, ""), ("", ["Knots"], ""), (" \n", ["Knots"], ""),
@@ -957,6 +957,46 @@ def test_an_answer_picks_one_name_or_none(text, options, name):
 def test_a_place_is_picked_only_by_a_short_message(text, name):
     assert picked(text, TWO, RULES_OF_ANSWERS) == name
     assert picked(text, [*TWO, "What the class costs"], replace(RULES_OF_ANSWERS, search_name=None)) == name
+
+
+THREE = ["Harness care", "Knots", "Night climbing"]
+SPOKEN = {**ORDINALS, "3": 2, "third": 2, "primeira": 0, "primeiro": 0, "segundo": 1, "terceiro": 2, "primera": 0,
+          "tercera": 2, "tercero": 2}
+PLACES = {
+    0: ("1", "(1)", "«1»", "1!", "#1", "1st", "the first", "the 1st", "option 1", "first, please", "yes, the first",
+        "yes. the first", "a primeira", "opção 1", "1ª", "a 1ª", "1º", "la primera", "la 1ra", "el 1er"),
+    1: ("2", " 2 \n", "2)", "ok, 2", "the 2nd", "2nd", "the second", "Second!", "the second one", "second option", "number 2",
+        "option number 2", "2nd one.", "2, please", "opção 2", "OPÇÃO 2", "opcao 2", "a segunda", "o segundo", "a 2",
+        "segunda opção", "a segunda opção", "sim, a segunda", "nº 2", "n° 2", "Nº 2", "número 2", "opção nº 2", "2 por favor",
+        "opción 2", "la segunda", "el 2", "la 2ª", "2da", "sí, la 2", "la segunda opción", "\uff12", "2\ufe0f\u20e3"),
+    2: ("3", "third", "the 3rd", "terceira", "3a", "opção 3", "la tercera", "el 3ro", "3º"),
+}
+NOT_A_PLACE = (
+    "2 pm ok", "2 pm", "at 2", "at 2?", "day 2", "2 kids", "2 ropes", "only 2", "2 or 3", "1 and 2", "1-2", "1/2", "2 options",
+    "1 option", "page 2", "level 3", "2x", "2k", "+1", "$2", "2%", "2 = 2", "2:30", "2.5", "1 second", "a second", "a second, please",
+    "one second", "my first time", "first class free?", "second floor", "the 2nd floor", "no, 2",
+    "às 2", "às 2h", "2 horas", "dia 2", "só 2", "2 filhos", "2 pessoas", "para 2", "turma 2", "nível 3", "módulo 1", "1 hora",
+    "1 real?", "R$ 2", "3 reais", "1 opção", "2 opções", "um segundo", "1 segundo", "na segunda", "segunda-feira", "segunda às 10",
+    "segunda abre?", "primeira vez aqui", "terceira idade", "2 de maio",
+    "a las 2", "las 2", "son 2", "2 niños", "somos 3", "el día 2", "un segundo", "primera vez", "2 euros", "2 €", "segunda planta",
+)
+
+
+@pytest.mark.parametrize("rule", [shared_words, None], ids=["words", "no rule"])
+@pytest.mark.parametrize("text,place", [(text, place) for place, texts in PLACES.items() for text in texts]
+                         + [(text, None) for text in NOT_A_PLACE])
+def test_a_place_is_all_the_message_says_or_the_number_counts_something(text, place, rule):
+    name = "" if place is None else THREE[place]
+    assert picked(text, THREE, AnswerRules(YES, NO, SPOKEN, rule)) == name
+    assert picked(text, THREE[:1], AnswerRules(YES, NO, SPOKEN, rule)) == (name if place == 0 or "yes" in text else "")
+
+
+def test_an_ordinal_of_the_host_counts_as_it_is_and_no_place_is_made_up():
+    rules = AnswerRules(YES, NO, {"2": 1, "2nd": 0, "deuxieme": 1, "one": 0, "last": 2})
+    for text, name in (("2", "Knots"), ("2nd", "Harness care"), ("deuxième", "Knots"), ("one", "Harness care"),
+                       ("the last one", "Night climbing"), ("4", ""), ("4th", ""), ("the 3rd", ""), ("le deuxième", ""),
+                       ("22nd", ""), ("the option", ""), ("please", ""), ("yes", "")):
+        assert picked(text, THREE, rules) == name, text
 
 
 def test_a_message_that_says_nothing_picks_nothing_and_a_long_one_is_read_to_a_point():

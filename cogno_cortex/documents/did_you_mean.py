@@ -43,6 +43,7 @@ from dataclasses import dataclass, field
 from itertools import chain, groupby, islice
 from string import Formatter
 from typing import Any, Optional
+from unicodedata import category
 
 from cogno_anima import metakeys as mk
 from cogno_anima.security.detector import default_detector
@@ -83,9 +84,20 @@ MAX_TRIED = 4 * MAX_OFFERED
 MIN_ASKED_CHARS = 3
 #: How much of what a person wrote is compared with the names. The rest is not read.
 MAX_READ_CHARS = 2_000
-#: The most words of a message in which one of them may pick by its place in the list: «the second one», and not
-#: «I have 2 kids», which counts something else.
+#: The most words of a message that may pick by a place in the list. What else it has to be is :data:`_PLACE`.
 MAX_PLACE_WORDS = 3
+#: The WHOLE of such a message, folded: a number or an ordinal, with nothing around it but a yes, an article, the
+#: word for an option and a please. Anything else says that the number counts something: «2 kids», «2 pm ok», «às 2».
+#: So do a number and then the option («1 option», «1 opção») and the «a second» of whoever asks to be waited for.
+#: The words are the ones a person types, in English, Portuguese and Spanish: in another language only the number
+#: or the ordinal by itself picks, and the executor reads the rest.
+_PLACE = re.compile(
+    r"(?:(?:yes|ok|sim|si)\.? )?(?!a second\b)(?:(?:the|a|o|la|el) )?"
+    r"(?:(?:option|opcao|opcion)\.? )?(?:(?:number|numero|n)\.? )?"
+    r"(?:(?P<number>[0-9]+)|(?![0-9]+\b)(?P<ordinal>\w+)(?: (?:one|option|opcao|opcion)\.?)?)"
+    r"(?: (?:please|por favor)\.?)?")
+#: An ordinal written with a digit: «2nd», «2ª», «2º», «1er», «3ra», «2do». Its number is what the host lists.
+_DIGIT_ORDINAL = re.compile(r"([0-9]+)(?:st|nd|rd|th|a|o|er|e?r[ao]|d[ao])")
 #: The longest pending request the scope guard of ``cogno-anima`` renders. A longer one loses its end there.
 ASK_MAX_CHARS = 160
 
@@ -710,8 +722,8 @@ def picked(text: Any, options: "Sequence[str]", rules: AnswerRules) -> str:
     """The ONE of ``options`` this message picks, or ``""``: nobody can say which, and nothing is guessed.
 
     A no picks nothing. Then the name the message has, when ``search_name`` is sure of one; then the place in
-    the list, when it says one place and no more, in a message of at most :data:`MAX_PLACE_WORDS` words; then a
-    yes, when one name was offered."""
+    the list, when that is all the message says («2», «option 2», «the 2nd», «a segunda»), in at most
+    :data:`MAX_PLACE_WORDS` words; then a yes, when one name was offered."""
     said = text if isinstance(text, str) else ""
     if not all(map(_is_name, options)) or not options or not said.strip():
         return ""
@@ -721,14 +733,24 @@ def picked(text: Any, options: "Sequence[str]", rules: AnswerRules) -> str:
     chosen = _search(_line(said), options, rules.search_name, _line(said))[0]
     if chosen:
         return chosen
-    words = re.findall(r"[\w.]+", fold(said[:MAX_READ_CHARS]))
-    short = len(words) <= MAX_PLACE_WORDS and len(said) <= MAX_READ_CHARS
-    places = {rules.ordinals[word] for word in words if word in rules.ordinals} if short else set()
-    if len(places) == 1:
-        place = places.pop()
-        if place < len(options):
-            return options[place]
+    place = _place(said, rules.ordinals)
+    if place is not None and place < len(options):
+        return options[place]
     return options[0] if yes and len(options) == 1 else ""
+
+
+def _place(said: str, ordinals: "Mapping[str, int]") -> Optional[int]:
+    """The place in the list a message says, from 0, or ``None`` when that is not all it says (:data:`_PLACE`).
+    A sum, a price or a percentage («+1», «$2», «2%») is not a place, whatever is around it."""
+    if len(said) > MAX_READ_CHARS or any(one in "%\u2030" or category(one) in ("Sc", "Sm") for one in said):
+        return None
+    words = re.findall(r"[\w.]+", fold(re.sub(r"\b([nN])\u00ba", r"\1", said)))   # «nº 2» folds to a «no 2»
+    shape = _PLACE.fullmatch(" ".join(words)) if len(words) <= MAX_PLACE_WORDS else None
+    if shape is None:
+        return None
+    word = shape["number"] or shape["ordinal"]
+    digits = _DIGIT_ORDINAL.fullmatch(word)
+    return ordinals.get(word, ordinals.get(digits[1]) if digits else None)
 
 
 @dataclass(frozen=True)

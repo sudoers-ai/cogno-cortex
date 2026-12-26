@@ -108,6 +108,13 @@ async def test_no_question_names_what_the_asker_does_not_read(who, titles):
     assert offered == told and set(offer.names) <= told and bool(offer.names) == bool(told)
 
 
+@pytest.mark.parametrize("who,titles", ASKERS)
+async def test_the_names_carry_the_key_of_whoever_asks(who, titles):
+    names = await ask_shelf(await shelf(*SHELF), **who)
+    key = asker_key(RULES, **{**dict(company_id=GYM, persona_id="GUIDE", role="STAFF", room=None), **who})
+    assert names.asker == key and (key or not titles)
+
+
 async def test_a_name_the_host_keeps_back_is_never_compared():
     view = await shelf((GYM, "Exam answers", ("Rope quiz", "Knot quiz"), ["STAFF@GUIDE"]),
                        (GYM, "Rope care", ("Rope drying", "Knots"), ["STAFF@GUIDE"]))
@@ -425,6 +432,11 @@ def test_names_that_fit_alike_go_together_or_not_at_all(scores, outcome, names):
     rule = ruled(*((f"Topo {letter}", score) for letter, score in scores.items()))
     assert did_you_mean("topos", SHELF_OF_TEN, search_name=rule) == Offer(
         outcome, tuple(f"Topo {letter}" for letter in names), "asker" if names else "")
+
+
+def test_the_worse_names_are_not_offered_when_the_best_are_too_many():
+    rule = ruled(*((f"Topo {letter}", score) for letter, score in {"a": 1, "b": 1, "c": 1, "d": 1, "e": .5}.items()))
+    assert did_you_mean("topos", SHELF_OF_TEN, search_name=rule) == Offer(TOO_VAGUE)
 
 
 @pytest.mark.parametrize("rule,names", [
@@ -820,6 +832,12 @@ async def test_a_name_that_may_no_longer_be_told_reaches_no_prompt(closed):
     kept = pending_offer(record, names=await ask_shelf(view, withheld=withheld), now=110, life=LIFE)
     options = (kept or {}).get("options") or ()
     assert (kept, pending_ask(options, ANSWERS), executor_block(options, "", ANSWERS)) == (None, "", "")
+
+
+def test_a_record_with_no_asker_is_nobodys():
+    nobodys = {key: value for key, value in RECORD.items() if key != "asker"}
+    for names in (NOW_READ, ReadableNames()):
+        assert pending_offer(nobodys, names=names, now=100, life=LIFE) is None
 
 
 def test_a_record_is_for_its_asker_in_its_time():

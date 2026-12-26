@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from datetime import date, datetime, timezone
 
 import pytest
+from cogno_anima.stages.ego import EgoStage
+from cogno_anima.types import IntentResult, NoumenoResult, PipelineContext, StageMetrics
 
 from cogno_cortex.base import ToolContext
+from cogno_cortex.dispatcher import build_dispatcher
 from cogno_cortex.google.report import (KINDS, META_REPORT_DESK, OUTCOMES, ExportReportTool, ReportDesk, ReportFile, ReportForm,
                                         ReportRequest, export_report_manifest)
 from tests.unit.google_support import NOW, POTTERY, REPORT, RIVAL
@@ -203,9 +207,58 @@ def test_the_forms_of_a_desk_are_a_copy():
     assert dict(desk.forms) == {}
 
 
-def test_the_manifest_says_that_it_changes_something():
+class Model:
+    """Asks for the statement of the week and then says it is done."""
+
+    model = "stub"
+
+    def __init__(self) -> None:
+        self.turns = [{"content": "", "tool_calls": [{"id": "1", "type": "function", "function": {
+            "name": "export_report", "arguments": json.dumps({"kind": "statement", **WEEK})}}]}, {"content": "Done."}]
+
+    def supports_native_tools(self):
+        return True
+
+    async def generate(self, system, prompt):
+        return "Done.", 1, 1
+
+    async def chat_with_tools(self, messages, tools, tool_choice=None):
+        return self.turns.pop(0), 1, 1
+
+
+def turn_of(**metadata) -> PipelineContext:
+    said = "the statement of the week, as a file"
+    metrics = StageMetrics(stage="x", elapsed_ms=0.0, tokens_in=0, tokens_out=0, model="stub")
+    turn = PipelineContext(
+        user_input=said,
+        noumeno=NoumenoResult(
+            original=said, rewritten=said, context_turn="", language="en", drift_score=0.0, drift_tag="PASS_THROUGH",
+            changed=False, confidence=0.9, change_subject=False, subject_similarity=1.0, context_used=False,
+            preserved_terms=[], rewrite_warnings=[], metrics=metrics),
+        intent=IntentResult(
+            intent_class="ACTION_REQUEST", sentiment="NEUTRAL", confidence=0.9, temporal_class="PRESENT",
+            triad_signal="EGO", goal="statement", domains=["FINANCE"], entities_objects=[], metrics=metrics))
+    turn.metadata.update(metadata)
+    return turn
+
+
+async def test_no_report_is_made_before_the_yes_and_one_is_after_it():
+    """Through the stage that runs the tools: the gate is what the manifest declares, and nothing of the host's."""
+    office = Office()
+    tools = build_dispatcher([export_report_manifest(REPORT)], metadata={META_REPORT_DESK: office.desk()})
+    asked = (await EgoStage().process(turn_of(), Model(), tools, system_prompt="You act.")).ego_result
+    assert [held.tool for held in asked.pending_confirmation] == ["export_report"]
+    assert (office.asked, office.drawn, office.kept, office.ticks) == ([], [], [], 0)
+    yes = turn_of(ego_confirmed={"export_report"})
+    done = (await EgoStage().process(yes, Model(), tools, system_prompt="You act.")).ego_result
+    assert (done.pending_confirmation, len(office.kept), office.ticks) == ([], 1, 1)
+    [ran] = [ran for step in done.steps for ran in step.tool_calls]
+    assert (ran.tool, ran.ok) == ("export_report", True) and ADDRESS in ran.result
+
+
+def test_the_manifest_says_that_it_waits_for_a_yes():
     manifest = export_report_manifest(REPORT, tags=iter(["ink"]))
-    assert (manifest.name, manifest.mutating, manifest.destructive, manifest.tags) == ("export_report", True, False, ["ink"])
+    assert (manifest.name, manifest.mutating, manifest.destructive, manifest.tags) == ("export_report", True, True, ["ink"])
     assert manifest.parameters == {"type": "object", "required": ["kind", "date_from", "date_to"], "properties": {
         "kind": {"type": "string", "enum": ["statement", "agenda"], "description": "arg_kind"},
         "date_from": {"type": "string", "description": "arg_date_from"},

@@ -99,8 +99,9 @@ the bytes as they come. The title of the document is the administrator's to writ
 
 ### A report
 
-`export_report` changes something, so a host asks for a yes before it runs, and nothing is made before that:
-no clock is read and no file drawn. The source is asked with the company, the person and their role, so that
+`export_report` keeps a file and gives it out, so it is declared `destructive`: the gate of the turn holds the
+call, the person is asked, and it runs after the yes. Nothing is made before that: no clock is read and no file
+drawn. The source is asked with the company, the person and their role, so that
 someone who reads only their own rows gets those. An address is the only success.
 
 ## What a host counts

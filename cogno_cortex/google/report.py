@@ -4,10 +4,10 @@ The tool reads nothing by itself and serves nothing by itself. The host puts a :
 metadata on every turn, bound to one company and one person: who reads the rows, who draws the page, who keeps
 the file and gives its address.
 
-* **Everything happens when the tool runs, and nothing before.** It changes something (a file is kept and
-  sent), so a host asks for a yes first, and minutes may pass between the question and the yes. An address
-  that lives for some minutes has to be made after it: the clock is read here, once, and not when the desk is
-  built.
+* **Everything happens when the tool runs, and nothing before.** A file is kept and sent, so the manifest says
+  ``destructive`` and the call is held until the person says yes. Minutes may pass between the question and the
+  yes, and an address that lives for some of them has to be made after it: the clock is read here, once, and
+  not when the desk is built.
 * **Whose rows they are is part of the question.** The source is asked with the company, the person AND their
   role, so that one who reads only their own rows gets only those. A person nobody could name is refused.
 * **An address is the only success.** A source, a page or a store that fails, or a blank address, is
@@ -180,10 +180,11 @@ class ExportReportTool(BaseTool):
 
 
 def export_report_manifest(texts: ReportTexts, *, tags: "Iterable[str]" = ()) -> SkillManifest:
-    """The tool as the model sees it, in the host's words. It changes something, so a host confirms it."""
+    """The tool as the model sees it, in the host's words. It is ``destructive``: whoever runs the turn holds
+    the call and asks for a yes, instead of making the file at once."""
     return SkillManifest(
         name=EXPORT_REPORT, description=texts.say("tool"), tags=list(tags), tool_class=ExportReportTool,
-        mutating=True, destructive=False,
+        mutating=True, destructive=True,
         parameters={"type": "object", "required": ["kind", "date_from", "date_to"], "properties": {
             "kind": {"type": "string", "enum": list(KINDS), "description": texts.say("arg_kind")},
             "date_from": {"type": "string", "description": texts.say("arg_date_from")},

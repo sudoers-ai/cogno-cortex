@@ -1,0 +1,89 @@
+# A company's documents (`cogno_cortex.documents`)
+
+`cogno-engram` stores and searches documents for an opaque owner and an opaque reader. The skill
+[`consult_documents`](CONSULT_DOCUMENTS.md) searches them for whoever the host says is reading. This package
+is what stands between the two: a company, the personas that use its documents, and the people and the group
+chats that read them. It needs the extra `documents` and it opens no connection: the store is an argument.
+
+## Who reads a document
+
+One rule, in one place (`documents/readers.py`):
+
+- A document belongs to a **company**. Its owner key is `<company>/kb/*`, so erasing the company's subtree
+  erases it.
+- It carries **labels**, `PROFILE@PERSONA`, one for each reader on each persona. The store returns a document
+  only to a reader whose label it has. No label is no reader.
+- A **person** reads with one profile, their role. A role nobody declared is the least privileged one. A role
+  in `also_reads` reads its own documents and those of one other role, and no further.
+- A **room** (a group chat) reads as the room, whatever the role of who wrote, because everybody there reads
+  the answer. A document may be kept to some rooms; the plain room then does not read it.
+- Whatever cannot be read (a malformed room, a blank company, a set of labels that is no product) is an error
+  or nobody. It is never the next best reader.
+
+`ReaderRules` holds the host's names. It has no default role, and building it refuses a set that would give
+the least privileged role somebody else's documents.
+
+## The pieces
+
+| Module | What it is for |
+| --- | --- |
+| `readers` | `ReaderRules`, the owner keys, the labels, the room keys. |
+| `view` | `PersonaDocumentView`: a `DocumentStore` that a caller asks as one persona. |
+| `company` | `CompanyDocuments`: mark a document for personas, readers, rooms and targets. |
+| `turn` | `documents_for_turn`: the tool of one turn, its ceiling, its records. |
+| `team` | Four tools to arrange the documents in a conversation. |
+| `intake` | The declared type, the title, the check of the PDF reader, the pace of the indexing. |
+| `shadow` | `KnowledgeShadow`, a second path for `knowledge_search`. |
+
+### The view
+
+`PersonaDocumentView(store, rules, max_documents=…)` answers a persona's key from the company's documents. A
+document the persona is not marked on is a missing document to it, in every call. A store method that takes
+an owner and is not translated is refused, so a newer store is never read under a key the view does not know.
+
+### The company's rules
+
+A panel and a conversation call the same `CompanyDocuments`. Each change is one relabel; nothing is uploaded
+or indexed again. Three questions about a document are the host's and have to be answered, `None` included:
+
+- `one_persona(title)`: does it stay with one persona? Only `False` says no.
+- `never_read_by(title)`: which profiles may never read it?
+- `is_target(side)`: is the persona side of a label a narrower place inside a persona, such as one course?
+
+`company_rooms` returns `None` when the groups could not be read. Hand its keys over as `known_rooms`: over
+`None`, no document can be kept to a room.
+
+### One turn
+
+`documents_for_turn` returns `None` when this reader has nothing to read, and the tool is then not offered.
+`role` is the person's and `room` is the group chat's; a room's profile given as a role reads nothing. `seal`
+wraps the store to take out documents no model may read. It has no default: `seal=None` says there are none.
+
+Past `max_consults` the store is not touched and the model reads `turn_cap_message`. Each call leaves a
+record: `consult_trace` turns them into numbers and closed labels, and `report_consult_usage` hands each
+spent embedding to the host.
+
+### The team's tools
+
+The host puts a `TeamDocuments` in the tools' metadata, under `META_TEAM_DOCUMENTS`, on every turn. The tools
+read the caller's role from it and from nowhere else. A write takes the title beside the id and does nothing
+when they are not of the same document. The three that write are declared `mutating` and the deletion
+`destructive`: the confirmation is the host's gate.
+
+### The second path
+
+`KnowledgeShadow` measures another way to answer `knowledge_search` without changing the answer. It reads the
+graph with the audience of the call, and the person's memories only when the tool that reads them is on the
+table. `answers=True` lets it answer. Its numbers (`ShadowLimits`) have no default, because they were never
+measured on your data.
+
+## Options that open something
+
+| Option | What it accepts |
+| --- | --- |
+| `ReaderRules(fold_unicode_case=True)` | A role spelled with a letter that only becomes ASCII in capitals. |
+| `ReaderRules(keyed_rooms=True)` | A room that presents its own key. Only for a store behind the view. |
+| `PersonaDocumentView(pass_other_keys=True)` | A key of another shape, handed to the store as it came. |
+| `KnowledgeShadow(answers=True)` | The text of the second path as the answer. |
+
+What the package logs is in [`LOGGING.md`](../LOGGING.md).

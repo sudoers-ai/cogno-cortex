@@ -55,6 +55,7 @@ from cogno_cortex.skills.consult_documents import (
 | `whole_doc_chars` | a document of the passed passages with at most this much text is read whole without being asked (`0` = only on `whole: true`); ≤ `max_whole_chars` |
 | `section_mode` | for a document longer than `whole_doc_chars`, the union of the level-2 blocks holding its passages; `False` by default (see *Reading a document whole*) |
 | `suggest_sections` | VQD-2(b): a *nothing relevant* records the section titles it cut that share a word with the question, and the schema offers `section`; `False` by default — schema, payloads and records byte for byte (see *«Did you mean…?» over a negative*) |
+| `suggestible` | with `suggest_sections`, the section titles that may be recorded, `{document id: titles}`; `None` (default) = any |
 
 ## Two gates
 
@@ -339,6 +340,13 @@ with the question («the rents?» over «11. Evolution of the Rents»). With `su
   (digits-only words) is not a word here, as in the heading test. Measured on the reference host:
   the four negatives that had the answer under the floor keep it; the true negative («is there
   parking?» over a bibliography and a student card) keeps nothing.
+* **What may not be named takes no place.** With `suggestible` (`{document id: titles}`), a document
+  that is not in it is passed over before every cut: a search it filled is asked again, four times
+  as wide each time, with the same words and vector and no new embedding, and only then come the
+  best `limit` passages and the three titles. The record is the one of a store without that
+  document, unless that document was indexed by another embedder: then every search is by words alone.
+  `documents_for_turn(withheld=…)` fills it, and requires the rule with `suggest_sections`. `None` records any
+  title, as before.
 * **The payload is the negative of always.** The executor is not shown the titles: a neighbouring
   section is a question for the CONTACT, never an answer. Asking it — the words, the language,
   when not to — is the host's.

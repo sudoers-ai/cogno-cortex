@@ -34,7 +34,7 @@ from cogno_engram.textfold import fold
 from cogno_cortex.dispatcher import build_dispatcher
 from cogno_cortex.documents.readers import ReaderRules, owner_key, sealed
 from cogno_cortex.skills.consult_documents import (CONSULT_DOCUMENTS, META_DOCUMENTS_ACCESS, VALID_CUTS,
-                                                   VALID_MODES, VALID_OUTCOMES, DocumentsAccess,
+                                                   VALID_MODES, VALID_OUTCOMES, DocumentsAccess, _is_name,
                                                    consult_documents_manifest, describe_documents)
 
 __all__ = ["CappedConsult", "ConsultUsage", "DocumentsTurn", "OutlineRows", "TurnDocuments",
@@ -99,6 +99,7 @@ async def documents_for_turn(store: Any, *, settings: TurnSettings, embedder: An
                              persona_id: str, role: Optional[str], room: Optional[str],
                              seal: "Callable[[Any], Any]", user_text: str = "",
                              tool_names: "Iterable[str]" = (),
+                             withheld: "Optional[Callable[[Any], Any]]" = None,
                              build: "Callable[..., Any]" = build_dispatcher,
                              on_unreadable: "Optional[Callable[[], Any]]" = None
                              ) -> Optional[DocumentsTurn]:
@@ -113,10 +114,23 @@ async def documents_for_turn(store: Any, *, settings: TurnSettings, embedder: An
     * ``seal`` wraps the store so that the documents no model may read are not in it
       (:func:`~cogno_cortex.documents.readers.sealed`). ``None`` is a ``TypeError``: a host that has no such
       document says so with :func:`~cogno_cortex.documents.readers.model_reads_every_document`.
+    * ``withheld(document)`` is the rule of :func:`~cogno_cortex.documents.did_you_mean.readable_names`: may its
+      NAME not be offered? Only ``False`` says no. It is REQUIRED with ``suggest_sections`` (a ``TypeError``
+      without it), because how few sections are left would say that something was kept back; a host that keeps
+      none passes ``every_name_may_be_offered``. A document kept back and a heading nobody may be told (personal
+      data, a character nobody sees, the second document of one title) take no place among the sections a
+      reading that found nothing records, so what is recorded is the same with that document and without it.
+      One limit: a document indexed by ANOTHER embedder makes the store search by words alone, whoever may be
+      told its name, so one that is kept back can still change which sections are recorded, though never add
+      its own. Index every document with ``embed_model``. Without ``suggest_sections`` the rule is not called.
     * ``build`` makes the dispatcher from the manifests. A host that puts its own gate around every skill
       passes its own; the tool only reads.
     * ``on_unreadable`` hears that the store did not answer. The log line carries the class of the error."""
     store = sealed(store, seal)
+    if withheld is not None and not callable(withheld):
+        raise TypeError("withheld takes a document, or is None")
+    if withheld is None and settings.suggest_sections is True:
+        raise TypeError("suggest_sections needs withheld; every_name_may_be_offered says that no name is kept back")
     if store is None or embedder is None or not company_id or not persona_id:
         return None
     readers = settings.readers
@@ -136,14 +150,16 @@ async def documents_for_turn(store: Any, *, settings: TurnSettings, embedder: An
         return None
     records: "list[Any]" = []
     suggest = settings.suggest_sections is True
+    guarded = {*names, CONSULT_DOCUMENTS}
     access = DocumentsAccess(store=store, embedder=embedder, embed_model=settings.embed_model,
                              owner_key=owner, profile=profile, hybrid_floor=settings.hybrid_floor,
                              lexical_floor=settings.lexical_floor,
                              lexical_evidence_floor=settings.lexical_evidence_floor,
                              user_text=user_text or "", tool_names=names, records=records,
                              whole_doc_chars=settings.whole_doc_chars,
-                             max_whole_chars=settings.max_whole_chars, suggest_sections=suggest)
-    guarded = {*names, CONSULT_DOCUMENTS}
+                             max_whole_chars=settings.max_whole_chars, suggest_sections=suggest,
+                             suggestible=None if withheld is None or not suggest
+                             else _suggestible(documents, withheld, guarded))
     outline = _safe_outline(documents, guarded)
     titles = tuple(title for title, _ in outline)
     rows = settings.outline_rows
@@ -155,6 +171,20 @@ async def documents_for_turn(store: Any, *, settings: TurnSettings, embedder: An
     source = TurnDocuments(build([manifest], metadata={META_DOCUMENTS_ACCESS: access}), titles, records,
                            max_consults=settings.max_consults)
     return DocumentsTurn(source=source, titles=titles, records=records, access=access, outline=outline)
+
+
+def _suggestible(documents: "Iterable[Any]", withheld: "Callable[[Any], Any]",
+                 names: "set[str]") -> "dict[str, tuple[str, ...]]":
+    """The headings that may be offered of each document whose name may be, by its id. A rule that raises
+    offers none of any."""
+    try:
+        told = [doc for doc in documents if withheld(doc) is False]
+    except Exception as exc:  # noqa: BLE001 — a rule that cannot be read offers nothing, and the turn goes on
+        log.warning("event=documents_names_unreadable error=%s", type(exc).__name__)
+        return {}
+    left = {title: tuple(filter(_is_name, sections)) for title, sections in _safe_outline(told, names)}
+    return {str(getattr(doc, "id", "") or ""): left.pop(title) for doc in told
+            if (title := _one_line(getattr(doc, "title", ""), names)) in left}
 
 
 def _reader(readers: ReaderRules, role: Optional[str], room: Optional[str]) -> Optional[str]:

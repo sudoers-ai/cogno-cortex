@@ -245,6 +245,56 @@ the turn is in, where everybody reads the answer, and `seal`, which takes out wh
 contract is in [`docs/COMPANY_DOCUMENTS.md`](docs/COMPANY_DOCUMENTS.md), and the wiring in
 [`docs/HOST_INTEGRATION.md`](docs/HOST_INTEGRATION.md) § 12.
 
+### «Did you mean: A / B?»
+
+A search that found nothing is often one name away from the answer. `documents.did_you_mean` offers that name,
+only out of the documents this asker reads, and reads the answer. The words are yours.
+
+```python
+import asyncio
+from cogno_engram.adapters.in_memory import InMemoryDocumentStore
+from cogno_engram.documents import KbChunk
+from cogno_cortex.documents.did_you_mean import (DidYouMeanWording, did_you_mean, every_name_may_be_offered,
+                                                 question_text, readable_names, shared_words)
+from cogno_cortex.documents.readers import (ReaderRules, company_owner_key, model_reads_every_document,
+                                            persona_label)
+from cogno_cortex.documents.view import PersonaDocumentView
+
+readers = ReaderRules(roles=("VISITOR", "STAFF", "OWNER"), least="VISITOR", room="ROOM")
+words = DidYouMeanWording("I found nothing on {what}. Did you mean: {options}?", unnamed="that")
+asked = "the BELAY guide"
+
+async def main():
+    store = InMemoryDocumentStore(embedding_dim=8)
+    for title, role, sections in (("Staff manual", "STAFF", ("Belay checks", "Opening hours")),
+                                  ("Owner's book", "OWNER", ("Belay accidents", "Accounts"))):
+        owner = company_owner_key("gym")
+        doc = await store.create_document(owner, title=title, media_type="text/markdown",
+                                          profiles=[persona_label(role, "GUIDE")])
+        new = await store.begin_version(owner, doc.id, sha256=title, embed_model="mine@8", size_bytes=1)
+        await store.add_chunks(owner, doc.id, new.version, [
+            KbChunk(i, f"{title} › {name}\n\nThe text.", (title, name), None, [1.0] * 8)
+            for i, name in enumerate(sections)])
+        await store.commit_version(owner, doc.id, new.version, pages=0)     # published: only now is it read
+    view = PersonaDocumentView(store, readers, max_documents=100)
+    for role in ("STAFF", "VISITOR"):
+        names = await readable_names(view, readers=readers, company_id="gym", persona_id="GUIDE", role=role,
+                                     room=None, seal=model_reads_every_document,
+                                     withheld=every_name_may_be_offered, asked=asked, search_name=shared_words)
+        offer = did_you_mean(asked, names, search_name=shared_words)
+        print(role, offer.outcome, question_text(offer, words))
+
+asyncio.run(main())
+# STAFF offered I found nothing on that. Did you mean: Belay checks?
+# VISITOR not_allowed
+```
+
+The staff member is offered the one section they read, and not the owner's, which is as close. Only what
+`consult_documents` opens is offered: a section with a text of its own, never a title. The visitor
+gets no question at all, as when nothing is close. `room`, `seal` and `withheld` have no default: each one
+says who else reads the question, or which name may not be in it. The contract is in
+[`docs/COMPANY_DOCUMENTS.md`](docs/COMPANY_DOCUMENTS.md).
+
 ## A company's Google account
 
 `cogno_cortex.google` (extra `web`) reads one company's Google account for the people of that company, each as

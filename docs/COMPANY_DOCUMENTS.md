@@ -31,6 +31,7 @@ the least privileged role somebody else's documents.
 | `view` | `PersonaDocumentView`: a `DocumentStore` that a caller asks as one persona. |
 | `company` | `CompanyDocuments`: mark a document for personas, readers, rooms and targets, and say who reads it. |
 | `turn` | `documents_for_turn`: the tool of one turn, its ceiling, its records. |
+| `did_you_mean` | «Did you mean: A / B?» after a search that found nothing: `readable_names`, `offer_for_turn`. |
 | `team` | Four tools to arrange the documents in a conversation. |
 | `intake` | The declared type, the title, the check of the PDF reader, the pace of the indexing. |
 | `shadow` | `KnowledgeShadow`, a second path for `knowledge_search`. |
@@ -68,6 +69,59 @@ Past `max_consults` the store is not touched and the model reads `turn_cap_messa
 record: `consult_trace` turns them into numbers and closed labels, and `report_consult_usage` hands each
 spent embedding to the host.
 
+### «Did you mean: A / B?»
+
+A search that found nothing is often one name away from the answer. `did_you_mean` offers that name, the
+heading of a section, and reads the answer. The name of a document says that it exists, so:
+
+- `readable_names` asks the store as ONE asker, with the arguments of `documents_for_turn`: the company, the
+  persona, the role, the `room`, the `seal`. It is the only source of names. A rule that is absent or cannot
+  be read gives none. A name with personal data in it, or with a character nobody sees (a joiner, a mark that
+  turns the line round), is no name.
+- `withheld(document)` is the host's: is this a document whose name may not be offered? Only `False` says no,
+  and it has no default. A host that has none passes `every_name_may_be_offered`. Give the same rule to
+  `documents_for_turn(withheld=…)`. With `suggest_sections=True` it is REQUIRED there too, and a call without
+  it is a `TypeError`: a document that is kept back would take one of the three places of a reading that found
+  nothing, and fewer sections offered would say that something is there. With it the offer is the same with that
+  document and without it, and the same goes for a heading with personal data or a character nobody sees.
+- One limit. When a document this asker reads was indexed by ANOTHER embedder than `embed_model`, the store
+  searches by words alone. So a document that is kept back and was indexed by another embedder still changes
+  which sections are offered. Its own are never among them. Index every document again when the embedder changes.
+- `Offer.outcome` is `offered`, `nothing_close`, `not_allowed` or `too_vague`. It is for the host to count.
+  The last three have the same empty question, no state and no block, so whoever asked cannot tell «you may
+  not know» from «nothing is close».
+
+`offer_for_turn` decides for one turn: the sections the reading itself cut come first, and then the headings
+close to what the person wrote (`asked`, blank by default). A turn that read a section by its title asks
+nothing: that reading was already the answer to a question.
+
+Only what the tool opens is offered. No argument of `consult_documents` opens a title, or a chapter whose text
+is all in its subsections, and whoever picked one would be asked the same again. So a host that uses `asked`
+gives it, and the same `search_name`, to `readable_names` too: the headings close to it are tried the way the
+tool reads a section, at most `MAX_TRIED` searches of the store, and the ones that open are the names compared.
+
+Closeness is a `search_name(query, [(id, label), …], said="")` of the host. Without one, only an equal name
+counts; `shared_words`, whole words after one fold of accents and case, is passed by name. At most `MAX_OFFERED`
+names are offered, and names that fit alike go together or not at all: a query that fits more is `too_vague`.
+Twice as many names, or a query twice as long, are twice the work.
+
+The sentences are tables the host fills, `DidYouMeanWording` for the person and `AnswerWording` for the models.
+`question_text` quotes what the person wrote only through a `guard`. `with_question` puts the question after the
+reply. For the next message keep `offer_record` with the conversation; `pending_offer` gives it back to the same
+asker, inside `OfferLife`, and only while every name in it is still one of the names `readable_names` gives them
+now: a document closed, kept back or deleted since the question reaches no prompt. `picked` says in code which
+name was chosen, if one was. A place in the list counts when it is all the message says, in at most
+`MAX_PLACE_WORDS` words: a number or an ordinal, with a yes, an article, the word for an option or a please, in
+English, Portuguese or Spanish («2», «option 2», «the 2nd», «a segunda», «la segunda»). In «2 kids», «2 pm ok» or
+«às 2» the number counts something else, and nothing is chosen. The executor reads a chosen section by its title,
+as this reader, and the store decides again.
+
+A host that says nothing more gets the narrow side of each choice: no `asked`, so only the sections the reading
+cut; no `search_name`, so only an equal name; a record with no asker, or of another, is dropped; an offer ends.
+`withheld` is the one to write with care: `every_name_may_be_offered` is right only where no document has a name
+that says too much. The asker of a record is a reader and not a person: two people of one role have one
+`asker_key`, so keep the record with the conversation the question was asked in, never by role.
+
 ### The team's tools
 
 The host puts a `TeamDocuments` in the tools' metadata, under `META_TEAM_DOCUMENTS`, on every turn. The tools
@@ -98,6 +152,8 @@ measured on your data.
 | `ReaderRules(fold_unicode_case=True)` | A role spelled with a letter that only becomes ASCII in capitals. |
 | `ReaderRules(keyed_rooms=True)` | A room that presents its own key. Only for a store behind the view. |
 | `PersonaDocumentView(pass_other_keys=True)` | A key of another shape, handed to the store as it came. |
+| `withheld=every_name_may_be_offered` | A question may have the name of every document its asker reads. |
+| `DocumentsAccess(suggest_sections=True)` with no `suggestible`, for a host that builds the access itself | A document kept back changes how many sections are offered. `documents_for_turn` never builds one. |
 | `seal=model_reads_every_document` | Every document its reader may read reaches the model. |
 | `KnowledgeShadow(answers=True)` | The text of the second path as the answer. |
 

@@ -10,6 +10,8 @@ arguments; what is fixed here is the direction of a doubt, which is a document t
 * :mod:`~cogno_cortex.documents.view`: a document store where each persona sees its part of the company's.
 * :mod:`~cogno_cortex.documents.company`: the rules for marking a document for personas, readers and rooms.
 * :mod:`~cogno_cortex.documents.turn`: one turn's ``consult_documents`` for one reader, and its records.
+* :mod:`~cogno_cortex.documents.did_you_mean`: the question after a search that found nothing, with names the
+  asker may read, and the answer to it.
 * :mod:`~cogno_cortex.documents.team`: four tools to arrange the documents in a conversation.
 * :mod:`~cogno_cortex.documents.intake`: the door of a new file: type, title, PDF reader, pace.
 * :mod:`~cogno_cortex.documents.shadow`: a second path for ``knowledge_search``, measured beside the first.

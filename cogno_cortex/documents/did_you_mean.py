@@ -51,10 +51,9 @@ from cogno_engram.lexical import terms
 from cogno_engram.textfold import fold
 
 from cogno_cortex.documents.readers import ReaderRules, owner_key, sealed
-from cogno_cortex.documents.turn import _one_line, _reader
-from cogno_cortex.skills.consult_documents import (CONSULT_DOCUMENTS, MAX_SUGGESTED_SECTIONS, MAX_TITLE_CHARS,
-                                                   OUTCOME_CONTINUED, OUTCOME_HITS, OUTCOME_NOTHING_RELEVANT,
-                                                   _section_passages)
+from cogno_cortex.documents.turn import _is_name, _one_line, _reader
+from cogno_cortex.skills.consult_documents import (CONSULT_DOCUMENTS, MAX_SUGGESTED_SECTIONS, OUTCOME_CONTINUED,
+                                                   OUTCOME_HITS, OUTCOME_NOTHING_RELEVANT, _section_passages)
 
 __all__ = ["ASK_MAX_CHARS", "COPY_REMOVED", "MAX_NAMES", "MAX_OFFERED", "MAX_PLACE_WORDS", "MAX_READ_CHARS",
            "MAX_TRIED", "MIN_ASKED_CHARS", "NOTHING_CLOSE", "NOT_ALLOWED", "OFFERED", "SENTENCE_REMOVED", "TOO_VAGUE", "VALID_OFFERS",
@@ -168,8 +167,8 @@ async def readable_names(store: Any, *, readers: ReaderRules, company_id: str, p
       none, and then no name is found by what the person wrote.
 
     A document of another owner is left out even when the store returns it, and so is a name of more than
-    :data:`~cogno_cortex.skills.consult_documents.MAX_TITLE_CHARS` characters or one in which personal data is
-    found. Of two documents with one title the first is read, as in the outline of the turn. When anything
+    :data:`~cogno_cortex.skills.consult_documents.MAX_TITLE_CHARS` characters, one with a character that is not
+    seen, or one in which personal data is found. Of two documents with one title the first is read, as in the outline of the turn. When anything
     here raises there is no name at all, and the log has the class of the error."""
     store = sealed(store, seal)
     if not callable(withheld):
@@ -240,12 +239,6 @@ def _names_of(documents: "Iterable[Any]",
 
 def _line(value: Any) -> str:
     return " ".join(value.split()) if isinstance(value, str) else ""
-
-
-def _is_name(line: str) -> bool:
-    """Is it something, and no longer than a title is ever written? A longer one is not cut and offered: a
-    name that was cut is a name no document has."""
-    return 0 < len(line) <= MAX_TITLE_CHARS
 
 
 # ── which names are close ────────────────────────────────────────────────────────────────────────
@@ -373,7 +366,8 @@ def did_you_mean(asked: str, names: ReadableNames, *, search_name: Optional[Sear
         return Offer(TOO_VAGUE)
     if not names.titles and not names.sections:
         return Offer(NOT_ALLOWED)
-    ranked = _search(query, names.opens, search_name, _line(said))[1] if names.opens else []
+    opens = tuple(filter(_is_name, names.opens))
+    ranked = _search(query, opens, search_name, _line(said))[1] if opens else []
     taken: "list[str]" = []
     for _, alike in groupby(ranked, key=lambda one: one[0]):
         tie = [name for _, name in alike]
@@ -422,7 +416,7 @@ def offer_for_turn(ctx: Any, names: ReadableNames, *, records: Any, executions: 
         return None
     may_be_told = frozenset(names.sections)
     cut = [title for record in records for title in map(_line, _sequence(record, "suggested_sections"))
-           if title in may_be_told]
+           if title in may_be_told and _is_name(title)]
     if cut:
         return Offer(OFFERED, tuple(dict.fromkeys(cut))[:MAX_OFFERED], names.asker)
     if _line(asked) and ended and all(outcome == OUTCOME_NOTHING_RELEVANT for outcome in ended):
@@ -712,7 +706,7 @@ def picked(text: Any, options: "Sequence[str]", rules: AnswerRules) -> str:
     A no picks nothing. Then the name the message has, when ``search_name`` is sure of one; then the place in
     the list, when it says one place and no more, in a message of at most :data:`MAX_PLACE_WORDS` words; then a yes, when one name was offered."""
     said = text if isinstance(text, str) else ""
-    if not options or not said.strip():
+    if not all(map(_is_name, options)) or not options or not said.strip():
         return ""
     yes = _says_true(rules.affirms, said)
     if not yes and not _says_true(lambda one: rules.denies(one) is False, said):

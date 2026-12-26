@@ -291,6 +291,28 @@ async def test_a_name_is_one_safe_line_with_no_personal_data():
         assert parses_as_tool_call(title, {"rent_shoes"}) is calls
 
 
+UNSEEN = {"zero width space": "\u200b", "joiner": "\u200d", "soft hyphen": "\u00ad", "right to left": "\u202e",
+          "isolate": "\u2066", "byte order mark": "\ufeff", "tag": "\U000e0041", "bell": "\x07", "escape": "\x1b", "delete": "\x7f"}
+
+
+@pytest.mark.parametrize("mark", UNSEEN.values(), ids=list(UNSEEN))
+async def test_a_name_with_a_character_nobody_sees_is_neither_offered_nor_matched(mark):
+    """Two names a person cannot tell apart, or one that turns the question round."""
+    twins = (f"Rope{mark} care", f"Rope care{mark}", f"{mark}Rope care")
+    st = Tried(["Rope care", *twins], ["Rope care", *twins])
+    st.doc.title = f"Lo{mark}g"
+    names = await ask_shelf(st, asked="rope care", search_name=shared_words)
+    assert (names.titles, names.sections, names.opens) == ((), ("Rope care",), ("Rope care",))
+    assert st.tried == ["Rope care"]
+    for twin in twins:
+        by_hand = ReadableNames("asker", (), (twin, "Knots"), (twin, "Knots"))
+        assert did_you_mean(twin, by_hand).names == () == did_you_mean("rope", by_hand, search_name=shared_words).names
+        assert turn(by_hand, records=[Bag(outcome="nothing_relevant", suggested_sections=(twin, "Knots"))]).names == ("Knots",)
+        assert picked(twin, [twin, "Knots"], RULES_OF_ANSWERS) == picked("knots", [twin, "Knots"], RULES_OF_ANSWERS) == ""
+        assert pending_offer({**RECORD, "options": [twin]}, names=by_hand, now=100, life=LIFE) is None
+        assert pending_ask([twin], ANSWERS) == executor_block([twin], twin, ANSWERS) == ""
+
+
 async def test_an_asker_has_so_many_names_and_no_more():
     st = Broken(Bag(owner_key=owner_key(GYM, "GUIDE"), title="Log",
                     sections=tuple(f"Day {i}" for i in range(MAX_NAMES + 5))))
@@ -586,6 +608,8 @@ async def test_the_wider_search_is_the_same_search_and_no_deeper():
 async def test_a_heading_nobody_may_be_told_takes_no_place_either():
     rental = (GYM, "Rental parking", tuple(f"Rope: {who}@example.com" for who in ("ana", "bia", "eva")), ["STAFF@GUIDE"])
     twin = (GYM, "Rental parking", ("Rope twin", "Rope other"), ["STAFF@GUIDE"])
+    unseen = (GYM, "Parking", tuple(f"Rope{mark}" for mark in ("\u200b", "\u202e", "\u2066")), ["STAFF@GUIDE"])
+    assert (await reading([unseen, CARE], change={"limit": 9}))[1].suggested_sections == CARE[2][:1]
     offer, record, _ = await reading([rental, twin, CARE], change={"limit": 9})
     assert offer.names == record.suggested_sections == ("Rope drying after a long wet winter",)
     assert (await reading([rental, CARE], withheld=None))[0] == Offer(NOTHING_CLOSE)

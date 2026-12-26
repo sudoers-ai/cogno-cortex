@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import logging
 import re
+import unicodedata
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Optional
@@ -33,9 +34,10 @@ from cogno_engram.textfold import fold
 
 from cogno_cortex.dispatcher import build_dispatcher
 from cogno_cortex.documents.readers import ReaderRules, owner_key, sealed
-from cogno_cortex.skills.consult_documents import (CONSULT_DOCUMENTS, META_DOCUMENTS_ACCESS, VALID_CUTS,
-                                                   VALID_MODES, VALID_OUTCOMES, DocumentsAccess,
-                                                   consult_documents_manifest, describe_documents)
+from cogno_cortex.skills.consult_documents import (CONSULT_DOCUMENTS, MAX_TITLE_CHARS,
+                                                   META_DOCUMENTS_ACCESS, VALID_CUTS, VALID_MODES,
+                                                   VALID_OUTCOMES, DocumentsAccess, consult_documents_manifest,
+                                                   describe_documents)
 
 __all__ = ["CappedConsult", "ConsultUsage", "DocumentsTurn", "OutlineRows", "TurnDocuments",
            "TurnSettings", "consult_trace", "consult_trace_entry", "consult_from_trace",
@@ -117,7 +119,7 @@ async def documents_for_turn(store: Any, *, settings: TurnSettings, embedder: An
     * ``withheld(document)`` is the rule of
       :func:`~cogno_cortex.documents.did_you_mean.readable_names`: may its NAME not be offered? Only ``False``
       says no. With it, and with ``suggest_sections``, a document kept back and a heading nobody may be told
-      (personal data, the second document of one title) take no place among the sections a reading that found
+      (personal data, a character nobody sees, the second document of one title) take no place among the sections a reading that found
       nothing records, so what is recorded is the same with that document and without it. ``None``, the default,
       records any section, and then how few are left says that something was kept back.
     * ``build`` makes the dispatcher from the manifests. A host that puts its own gate around every skill
@@ -177,7 +179,7 @@ def _suggestible(documents: "Iterable[Any]", withheld: "Callable[[Any], Any]",
     except Exception as exc:  # noqa: BLE001 — a rule that cannot be read offers nothing, and the turn goes on
         log.warning("event=documents_names_unreadable error=%s", type(exc).__name__)
         return {}
-    left = dict(_safe_outline(told, names))
+    left = {title: tuple(filter(_is_name, sections)) for title, sections in _safe_outline(told, names)}
     return {str(getattr(doc, "id", "") or ""): left.pop(_one_line(getattr(doc, "title", ""), names), ())
             for doc in told}
 
@@ -198,6 +200,13 @@ def _reader(readers: ReaderRules, role: Optional[str], room: Optional[str]) -> O
 def _one_line(text: Any, names: "set[str]") -> str:
     """Third-party text as one line that forges no tool call and no header."""
     return " ".join(sanitize_untrusted(str(text or ""), names).split())
+
+
+def _is_name(line: str) -> bool:
+    """Is it something, no longer than a title is ever written and all of it seen? A longer one is not cut and
+    offered: a name that was cut is a name no document has. One with a control or a format character (Unicode's
+    ``Cc`` and ``Cf``: a joiner nobody sees, a mark that turns the line round) reads as another name than it is."""
+    return 0 < len(line) <= MAX_TITLE_CHARS and not any(unicodedata.category(one) in ("Cc", "Cf") for one in line)
 
 
 def _safe_sections(doc: Any, names: "set[str]") -> "tuple[str, ...]":

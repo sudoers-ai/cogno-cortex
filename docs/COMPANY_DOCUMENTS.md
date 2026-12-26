@@ -76,7 +76,8 @@ heading of a section, and reads the answer. The name of a document says that it 
 
 - `readable_names` asks the store as ONE asker, with the arguments of `documents_for_turn`: the company, the
   persona, the role, the `room`, the `seal`. It is the only source of names. A rule that is absent or cannot
-  be read gives none.
+  be read gives none. A name with personal data in it, or with a character nobody sees (a joiner, a mark that
+  turns the line round), is no name.
 - `withheld(document)` is the host's: is this a document whose name may not be offered? Only `False` says no,
   and it has no default. A host that has none passes `every_name_may_be_offered`. Give the same rule to
   `documents_for_turn(withheld=…)`. There it is optional, and without it a document that is kept back still

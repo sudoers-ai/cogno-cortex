@@ -66,6 +66,9 @@ of an `own_only` person, the window of the agenda, the token. A failure in that 
 - An answer never has the key `"tool"`, which opens a call written as JSON: it arrives as `"tool "`. So the time
   that looking for calls in an answer takes grows with its length and no faster, whoever wrote the titles in it.
 - An answer lists at most `max_rows` rows, and no more of them than have `max_answer_chars` characters in all.
+  Among the grades of a course an assignment is a row too, and when there is no room for another one Google is
+  asked for no more: `grades_more` counts then each assignment that was not read as one row, and `grades_head`
+  the submissions that were.
 
 ### Texts
 

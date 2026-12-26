@@ -215,7 +215,7 @@ class Listing:
             self.left += 1
             return
         self.kept.append(row)
-        self.full = len(self.kept) >= self._most
+        self.full = len(self.kept) >= self._most or not self._room
 
 
 class Page:

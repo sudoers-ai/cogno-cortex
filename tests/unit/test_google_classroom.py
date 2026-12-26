@@ -282,15 +282,44 @@ async def test_a_grade_of_nobody_on_the_roster_and_the_rows_left_out():
     outcome, lines = await read(access(google), GRADES, course="c1", assignment="w2")
     assert (outcome, lines[-1]) == ("ok", "grade_row|not_on_roster|no_value||no_value|")
     outcome, lines = await read(access(google, limits={"max_rows": 3}), GRADES, course="c1")
+    assert (outcome, lines) == ("partial", ["grades_head|Glazing/Mornings|2|3", *FIRST[:3], "grades_more|2"])
+    outcome, lines = await read(access(google, limits={"max_rows": 5}), GRADES, course="c1")
     assert (outcome, lines) == ("partial", ["grades_head|Glazing/Mornings|2|5", *FIRST, SECOND[0], "grades_more|2"])
-    assert (await read(access(google, limits={"max_rows": 5}), GRADES, course="c1"))[0] == "ok"
+    assert (await read(access(google, limits={"max_rows": 7}), GRADES, course="c1"))[0] == "ok"
+
+
+@pytest.mark.parametrize("each, asked, count, left", [(0, 6, 0, 24), (1, 3, 3, 27), (2, 2, 4, 28), (3, 2, 6, 30)],
+                         ids=["no grade", "one grade", "two grades", "three grades"])
+@pytest.mark.parametrize("limit", ["max_rows", "max_answer_chars"])
+async def test_an_assignment_is_a_row_too_and_the_requests_stop_with_the_rows(limit, each, asked, count, left):
+    """Thirty assignments, and room for six rows."""
+    google = school()
+    google.lists["courses/c1/courseWork"] = ("courseWork", [{"id": f"w{n}", "title": f"Bowl {n}"} for n in range(30)])
+    marks = [{"userId": f"s{n + 1}", "state": "new"} for n in range(each)]
+    google.lists.update({f"courses/c1/courseWork/w{n}/studentSubmissions": ("studentSubmissions", marks) for n in range(30)})
+    outcome, whole = await read(access(google, limits={"max_rows": 200, "max_answer_chars": 10 ** 5}), GRADES, course="c1")
+    assert (outcome, len(whole)) == ("ok", 1 + 30 * (1 + each))
+    google.asked.clear()
+    room = {"max_rows": 6, "max_answer_chars": sum(map(len, whole[1:7]))}[limit]
+    turn = access(google, limits={"max_rows": 200, limit: room})
+    assert await read(turn, GRADES, course="c1") == (
+        "partial", [f"grades_head|Glazing/Mornings|30|{count}", *whole[1:7], f"grades_more|{left}"])
+    assert sum(path.endswith("studentSubmissions") for path in google.paths) == asked == turn.records[0].api_requests - 3
+
+
+async def test_as_many_rows_as_there_is_room_for_are_the_whole_of_it():
+    google = school()
+    google.lists["courses/c1/courseWork"] = ("courseWork", [{"id": f"w{n}", "title": "Bowl"} for n in range(6)])
+    google.lists.update({f"courses/c1/courseWork/w{n}/studentSubmissions": ("studentSubmissions", []) for n in range(6)})
+    outcome, lines = await read(access(google, limits={"max_rows": 6}), GRADES, course="c1")
+    assert (outcome, len(lines), lines[0], lines[-1]) == ("ok", 7, "grades_head|Glazing/Mornings|6|0", "assignment_row|Bowl|no_value")
 
 
 async def test_a_table_that_does_not_say_how_many_more_still_says_partial():
     quiet = WorkspaceTexts({**TEXTS._texts, "grades_more": "", "courses_more": ""})
     turn = access(school(), texts=quiet, limits={"max_rows": 1})
     assert await read(turn, GRADES, course="c1", assignment="w1") == (
-        "partial", ["grades_head|Glazing/Mornings|1|3", *FIRST[:2]])
+        "partial", ["grades_head|Glazing/Mornings|1|3", FIRST[0]])
     assert await read(turn, COURSES) == ("partial", ["courses_head|3", "course_row|Glazing/Nights|c2"])
 
 

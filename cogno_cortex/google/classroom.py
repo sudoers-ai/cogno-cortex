@@ -211,7 +211,10 @@ def _assignments(page: Page, access: WorkspaceAccess, rows: "Mapping[str, Any]",
 
 async def read_grades(google: GoogleClient, access: WorkspaceAccess, page: Page, course: Course, *,
                       assignment: str, student: str) -> Answer:
-    """The grades of a course by assignment and by student, or of one of either."""
+    """The grades of a course by assignment and by student, or of one of either.
+
+    An assignment is a row as each grade is. Google is asked for the grades of one more only while there is room
+    for a row, so the count of what was left out has each assignment that was not asked for as one."""
     path, assignment, student = f"courses/{quote(course.id, safe='')}", assignment.strip(), student.strip()
     work = with_ids(page, await google.read_all(f"{path}/courseWork", "courseWork"))
     chosen, assignments = _assignments(page, access, work, assignment)
@@ -225,26 +228,25 @@ async def read_grades(google: GoogleClient, access: WorkspaceAccess, page: Page,
         only = {found.one} if found.one else set(found.several)
     if not chosen:
         return _no_assignment(page, course, assignment, work, assignments)
-    lines: "list[str]" = []
-    count = 0
+    listing = page.listing()
+    count = read = 0
     for id_ in chosen:
+        if listing.full:
+            break
         rows = await google.read_all(f"{path}/courseWork/{quote(id_, safe='')}/studentSubmissions",
                                      "studentSubmissions")
-        lines.append(page.say("assignment_row", title=page.show(work[id_].get("title")),
-                              max=_grade(page, work[id_].get("maxPoints"))))
+        read += 1
+        listing.add(page.say("assignment_row", title=page.show(work[id_].get("title")),
+                             max=_grade(page, work[id_].get("maxPoints"))))
         for row in rows:
             user_id = plain(row.get("userId"))
             if only is not None and user_id not in only:
                 continue
             count += 1
-            if count <= page.limits.max_rows:
-                lines.append(_grade_row(page, roster, user_id, row))
+            listing.add(_grade_row(page, roster, user_id, row))
     head = page.say("grades_head", course=course.label, assignments=len(chosen), count=count)
-    if count > page.limits.max_rows:
-        page.whole = False
-        if left := page.say("grades_more", count=count - page.limits.max_rows):
-            lines.append(left)
-    return Answer(OK, count, "\n".join([head, *lines]))
+    total = len(listing.kept) + listing.left + len(chosen) - read
+    return Answer(OK, count, page.lines(head, listing.kept, total, "grades_more"))
 
 
 def _grade_row(page: Page, roster: "Mapping[str, str]", user_id: str, row: "Mapping[str, Any]") -> str:

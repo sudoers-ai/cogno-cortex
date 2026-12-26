@@ -57,11 +57,28 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   `event=documents_extractor_absent` when the package that reads PDFs is not installed (the host has no
   PDF reader);
   `event=documents_rate_raised configured=<n> minimum=<n>` when a configured rate was too low for the
-  work to end in time.
+  work to end in time;
+  `event=google_workspace_failed action=<action|-> error=<ExceptionType>` when a callable of the host
+  raised in the middle of a reading (the tool answers that Google is unavailable);
+  `event=google_name_search_failed error=<ExceptionType>` when the host's rule for names raised (only an
+  equal name counts, for that one name);
+  `event=google_drive_vault_unreadable error=<ExceptionType>` when the company's grant could not be read
+  (the company counts as not connected);
+  `event=google_drive_ledger_failed op=<drive_files|drive_import> error=<ExceptionType>` when the use of
+  the Drive could not be written down (what was read stays read);
+  `event=export_report_failed kind=<statement|agenda> error=<ExceptionType>` when a report could not be
+  read, drawn or kept (the tool answers with an error).
 - **INFO** — `event=documents_view_refused op=<method> reason=<not_for_persona|shared_document>` when a
   persona asked for a document that is not its own, or to change the readers of one it shares;
   `event=documents_personas_expanded documents=<n> labels=<n>` per pass over the documents marked for
-  every persona.
+  every persona;
+  `event=google_workspace_call action=<action|-> outcome=<outcome> count=<n>` per call of the tool, where
+  `n` is how many rows there were;
+  `event=google_drive_call op=<drive_files|drive_import> outcome=<outcome> count=<n>` per operation on the
+  Drive, where `n` is how many requests were sent;
+  `event=export_report_call kind=<statement|agenda> outcome=<outcome>` per report asked for. The outcomes
+  are the closed sets `OUTCOMES` of `google.workspace` and of `google.report`, and for the Drive `ok`,
+  `partial` and its `REFUSALS`.
 - **DEBUG** — `event=skill_invoked name=… provider=… status=…` per bus dispatch;
   `event=web_search_done query_sha=<16 hex> results=<count> cached=<0|1>` and
   `event=web_fetch_done host=<host name> chars=<count> cached=<0|1>` per successful web call.
@@ -99,6 +116,17 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   WARNING `documents_extractor_absent`, `documents_rate_raised`. Of the documents' lines none carries a
   company, a persona, a reader, an id, a title or a word of a document.
 - `cogno_cortex.documents` and `cogno_cortex.documents.{readers,team,shadow}` — nothing.
+- `cogno_cortex.google.workspace` — WARNING `google_workspace_failed`; INFO `google_workspace_call`.
+- `cogno_cortex.google.names` — WARNING `google_name_search_failed`.
+- `cogno_cortex.google.drive` — WARNING `google_drive_vault_unreadable`, `google_drive_ledger_failed`; INFO
+  `google_drive_call`.
+- `cogno_cortex.google.report` — WARNING `export_report_failed`; INFO `export_report_call`. Of these lines
+  none carries a company, a person, a course, a file, an id, an address, a date or a token.
+  **`httpx`'s own INFO line does**: it has the whole URL of each request, and there the ids of courses,
+  files and calendars (a calendar's is often an e-mail address) and the name looked for in the Drive. With
+  the root logger at INFO, set `logging.getLogger("httpx").setLevel(logging.WARNING)`. The token is in a
+  header and is not in that line.
+- `cogno_cortex.google` and `cogno_cortex.google.{access,api,calendar,classroom,people,texts}` — nothing.
 - `cogno_cortex`, `cogno_cortex.skills`, `cogno_cortex.skills._web`,
   `cogno_cortex.skills.search_history`, `cogno_cortex.skills.knowledge_search`,
   `cogno_cortex.skills.doc_catalog`, `cogno_cortex.skills.pdf_docs` and

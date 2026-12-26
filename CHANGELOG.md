@@ -49,6 +49,17 @@
   when it is forgotten has no default: the `room` a turn is in, and the `seal` over what no model may read
   (`model_reads_every_document` says that there is nothing to seal). Contract:
   `docs/COMPANY_DOCUMENTS.md`; wiring: `docs/HOST_INTEGRATION.md` § 12.
+- **`cogno_cortex.google`** (extra `web`): one company's Google account, read for one person of it at a time and
+  never written to. `workspace` is the tool `google_workspace` (courses, students, grades, announcements,
+  calendars, an agenda); `drive` lists and brings a file for a panel; `report` is the tool `export_report`, a
+  PDF of a period. The report is declared `destructive`, so it is made only after the yes, and a period longer
+  than the desk's `max_days` is refused. The company's token goes to Google and to nobody else, a role nobody
+  declared reads nothing, and who a person is in the account is compared exactly with what an administrator
+  wrote down. Whatever somebody else wrote is cut, passes the prompt guard and loses the key of a call, and an
+  answer has at most `max_rows` rows and `max_answer_chars` characters of them. Roles, scopes, limits, the time
+  zone, the connection, the rule for names and every text are arguments: a table of texts with one missing does
+  not build. A result is `ok` only when it holds everything that was asked for, and `partial` otherwise.
+  Contract: `docs/GOOGLE_ACCOUNT.md`; wiring: `docs/HOST_INTEGRATION.md` § 13.
 
 ### Changed (stricter: read this before upgrading)
 

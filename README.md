@@ -245,6 +245,46 @@ the turn is in, where everybody reads the answer, and `seal`, which takes out wh
 contract is in [`docs/COMPANY_DOCUMENTS.md`](docs/COMPANY_DOCUMENTS.md), and the wiring in
 [`docs/HOST_INTEGRATION.md`](docs/HOST_INTEGRATION.md) § 12.
 
+## A company's Google account
+
+`cogno_cortex.google` (extra `web`) reads one company's Google account for the people of that company, each as
+far as the company says: a coordinator every course and calendar, a teacher the courses they teach and the one
+calendar linked to them, anybody else nothing. It writes nothing to Google. The tool `google_workspace` covers
+Classroom and Calendar, `GoogleDrive` brings a file to a panel, and `export_report` hands a PDF to whoever asked
+for it, after they said yes. The connection, the token, the roles, the numbers and every sentence are yours.
+
+```python
+import asyncio
+import httpx
+from cogno_cortex.google.api import ScopeRules, google_http
+from cogno_cortex.google.drive import GoogleDrive, nothing_is_metered
+
+def google(request):                        # stands in for Google; leave `transport` out to ask the real one
+    return httpx.Response(200, json={"files": [
+        {"id": "1a2b3c4d5e", "name": "Glazes.pdf", "mimeType": "application/pdf", "size": "2048"}]})
+
+async def granted(company_id):              # the scopes this company consented to, or None
+    return {"pottery": frozenset({"drive.readonly"})}.get(company_id)
+
+async def token(company_id):
+    return f"the access token of {company_id}"
+
+drive = GoogleDrive(
+    granted=granted, token=token, scopes=ScopeRules(needs={"drive": ("drive.readonly",)}),
+    http=google_http(transport=httpx.MockTransport(google)), importers=frozenset({"OWNER"}),
+    on_usage=nothing_is_metered, max_bytes=10_000_000, timeout_s=15, download_timeout_s=120,
+    page_size=50, max_query_chars=100)
+
+async def main():
+    page = await drive.list_files("pottery", role="OWNER")
+    print([file.name for file in page.files], page.complete)
+
+asyncio.run(main())   # ['Glazes.pdf'] True
+```
+
+The whole contract is in [`docs/GOOGLE_ACCOUNT.md`](docs/GOOGLE_ACCOUNT.md), and the wiring in
+[`docs/HOST_INTEGRATION.md`](docs/HOST_INTEGRATION.md) § 13.
+
 ## What stays at the host
 
 The concrete skills (shell/browser/...), the web search key and its ceiling, shell/http/remote **providers**
@@ -293,13 +333,16 @@ Every `.md` of this repository.
 - [`docs/HOST_INTEGRATION.md`](docs/HOST_INTEGRATION.md) — how a host wires cortex: the pieces,
   the per-turn flow, how a skill becomes a tool, custom providers, composing with MCP and native
   tools, feedback and metering, § 7, `consult_documents`, § 8, the web skills, § 9, the two
-  memory skills, § 10, the catalog of topics, § 11, the PDF documents, and § 12, a company's documents.
+  memory skills, § 10, the catalog of topics, § 11, the PDF documents, § 12, a company's documents, and
+  § 13, a company's Google account.
 - [`docs/CONSULT_DOCUMENTS.md`](docs/CONSULT_DOCUMENTS.md) — the full contract of the documents
   skill: the two gates, the description, the two fused searches, the floors and their one
   exception, reading a document whole, «did you mean…?» over a negative, what the executor reads,
   what a call spends, the record, and what stays with the host.
 - [`docs/COMPANY_DOCUMENTS.md`](docs/COMPANY_DOCUMENTS.md) — a company's documents: who reads one, the
   pieces of the package, the room and the seal of a turn, and the options that open something.
+- [`docs/GOOGLE_ACCOUNT.md`](docs/GOOGLE_ACCOUNT.md) — a company's Google account: who reads what in it, the
+  pieces of the package, when an answer is whole, and the options that loosen something.
 - [`docs/WEB_TOOLS.md`](docs/WEB_TOOLS.md) — the two web skills: the provider, the personal-data
   refusal, the fetch guards (SSRF and the rest), extraction, the cache, the record.
 - [`LOGGING.md`](LOGGING.md) — what the library logs, at which level, and what a line never

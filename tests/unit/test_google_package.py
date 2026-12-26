@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import dataclasses
+import inspect
 import re
 import subprocess
 import sys
@@ -68,6 +69,22 @@ def test_the_document_lists_every_module_and_every_option():
     assert set(re.findall(r"^\| `(\w+)` \|", text, re.M)) == set(SOURCES) - {"__init__"}
     for option in ("every_matching_student", "announcement_days_in_utc", "settings_from_environment"):
         assert f"`{option}=True`" in text
+
+
+def test_the_example_of_the_readme_prints_what_it_says(capsys):
+    section = (ROOT / "README.md").read_text(encoding="utf-8").split("## A company's Google account")[1]
+    block = section.split("```python\n")[1].split("```")[0]
+    exec(compile(block, "README.md", "exec"), {"__name__": "readme"})   # noqa: S102 — our own document
+    assert capsys.readouterr().out.strip() == block.rstrip().rsplit("# ", 1)[1]
+
+
+def test_the_wiring_of_the_host_guide_names_what_exists():
+    from cogno_cortex.google.access import WorkspaceAccess
+    section = (ROOT / "docs" / "HOST_INTEGRATION.md").read_text(encoding="utf-8").split("\n## 13. ", 1)[1]
+    block = inspect.cleandoc(section.split("```python\n")[1].split("```")[0])
+    [call] = [node for node in ast.walk(ast.parse(block)) if isinstance(node, ast.Call)
+              and getattr(node.func, "id", "") == "WorkspaceAccess"]
+    inspect.signature(WorkspaceAccess).bind(**{k.arg: k.value for k in call.keywords if k.arg})
 
 
 def test_what_a_host_builds_and_what_a_call_gives_cannot_be_changed_afterwards():

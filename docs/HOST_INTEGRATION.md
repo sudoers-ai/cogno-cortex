@@ -394,7 +394,42 @@ team = {META_TEAM_DOCUMENTS: TeamDocuments(                                 # me
    gate holds them.
 7. A panel calls the same `CompanyDocuments` the tools call. Turn its `reason` codes into your own words.
 
-## 13. What stays yours
+## 13. A company's Google account (extra `web`)
+
+`cogno_cortex.google` reads the account one company connected, for one person of it at a time. The contract is in
+[`GOOGLE_ACCOUNT.md`](GOOGLE_ACCOUNT.md).
+
+1. Write the texts once: a `WorkspaceTexts` with every row of `WORKSPACE_TEXTS`. It does not build with one
+   missing, so build it when the program starts.
+2. On each turn, build a `WorkspaceAccess` for the person who is writing and put its dispatcher beside the
+   others. The role is the one your host resolved. `teacher_key` and `calendar_key` come from the field only an
+   administrator writes, never from something the person can change. Check a key with `teacher_key_entries`,
+   `teacher_key_refusal` and `calendar_key_refusal` where it is typed, and say their codes in your own words:
+   `primary` is refused there (`key_is_alias`), because no reading opens it.
+
+   ```python
+   access = WorkspaceAccess(
+       company_id=company_id, role=role, roles=roles, granted=granted, scopes=scopes, token=token_of,
+       http=google_http(), clock=clock, zone=zone, limits=limits, texts=texts, other_tools=other_tools,
+       teacher_key=teacher_key, calendar_key=calendar_key, fold=fold, search_name=search_name, said=text)
+   sources.append(workspace_dispatcher(access))
+   ```
+
+   Each number of `WorkspaceLimits` is yours and none has a default. `max_rows` and `max_answer_chars` are how
+   long an answer may be, whatever the account holds: they bound what the model reads and what it costs.
+3. `granted` is the set of scopes of the company's grant, `None` when there is none. Keep the tool on the table
+   in that case: it says that Google is not connected, which an absent tool cannot.
+4. After the turn, `report_google_usage(access.records, on_usage)` tells you each call that reached Google.
+5. For a panel, build one `GoogleDrive` and pass the role on every call. Turn its codes into your own words, and
+   hand the bytes of `fetch` to the door an upload goes through.
+6. For `export_report`, put a `ReportDesk` in the metadata under `META_REPORT_DESK`. Its manifest is
+   `destructive`, so the confirmation gate of the turn holds the call until the person says yes; do not lower it.
+   `max_days` is the longest period you make a report of. The `render` of a form runs in a thread. The payload is
+   the address of the file: attach it, and do not have it recited.
+7. `httpx` logs the whole address of each request at INFO, ids of calendars included. Set
+   `logging.getLogger("httpx").setLevel(logging.WARNING)`.
+
+## 14. What stays yours
 
 Concrete skills (the product), shell/http/remote providers, persona selection
 (`cogno-persona`), RBAC, metering, MCP transport. cortex is the framework; you bring

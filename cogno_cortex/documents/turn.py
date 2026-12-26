@@ -126,6 +126,8 @@ async def documents_for_turn(store: Any, *, settings: TurnSettings, embedder: An
     store = sealed(store, seal)
     if withheld is not None and not callable(withheld):
         raise TypeError("withheld takes a document, or is None")
+    if withheld is None and settings.suggest_sections is True:
+        raise TypeError("suggest_sections needs withheld; every_name_may_be_offered says that no name is kept back")
     if store is None or embedder is None or not company_id or not persona_id:
         return None
     readers = settings.readers

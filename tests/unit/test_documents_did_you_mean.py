@@ -147,7 +147,7 @@ async def test_only_a_name_the_tool_opens_is_offered(asked, rule, sections):
     assert names.titles == ("Ropes handbook",) and names.sections == ("Ropes chapter", "Ropes to buy", "Shoes")
     offer = did_you_mean(asked, names, search_name=rule)
     assert offer.names == sections and offer.outcome == (OFFERED if sections else NOTHING_CLOSE)
-    made = await documents_for_turn(view, settings=SETTINGS, embedder=KeyedEmbedder(), **who)
+    made = await documents_for_turn(view, settings=SETTINGS, embedder=KeyedEmbedder(), withheld=TELL_ALL, **who)
     for name in offer.names:
         await made.source.execute(CONSULT_DOCUMENTS, {"query": name, "section": name})
         assert made.records[-1].outcome == "hits"
@@ -537,7 +537,8 @@ async def test_a_title_that_was_offered_is_not_asked_about_again():
     for text, arguments in (("where is the belay guide?", {"query": "belay guide"}),
                             ("the belay manual", {"query": "Belay manual", "section": "Belay manual"}),
                             ("the belay manual", {"query": "belay manual"}), ("yes, knots", {"query": "x", "section": "Rope"})):
-        made = await documents_for_turn(view, settings=SETTINGS, embedder=KeyedEmbedder(), user_text=text, **who)
+        made = await documents_for_turn(view, settings=SETTINGS, embedder=KeyedEmbedder(), user_text=text,
+                                        withheld=TELL_ALL, **who)
         await made.source.execute(CONSULT_DOCUMENTS, arguments)
         names = await ask_shelf(view, asked=text, search_name=shared_words)
         asked.append(question_text(turn(names, records=made.records, asked=text, search_name=shared_words), EN))
@@ -551,7 +552,8 @@ async def test_from_the_reading_to_the_section_that_was_picked():
     who = dict(company_id=GYM, persona_id="GUIDE", role="STAFF", room=None, seal=OPEN)
 
     async def one_turn(text, **arguments):
-        made = await documents_for_turn(view, settings=SETTINGS, embedder=KeyedEmbedder(), user_text=text, **who)
+        made = await documents_for_turn(view, settings=SETTINGS, embedder=KeyedEmbedder(), user_text=text,
+                                        withheld=TELL_ALL, **who)
         return made, str((await made.source.execute(CONSULT_DOCUMENTS, arguments)).output)
 
     made, _ = await one_turn("where are the ropes kept?", query="rope room")
@@ -602,7 +604,7 @@ async def test_a_withheld_document_takes_no_place_of_another(quizzes, vector, ch
     assert offer == alone == Offer(OFFERED, ("Rope drying after a long wet winter",), offer.asker)
     assert record.suggested_sections == without.suggested_sections == offer.names
     assert len(searches) <= 5
-    everything = await reading([exam, CARE], vector=vector, change=change, withheld=None)
+    everything = await reading([exam, CARE], vector=vector, change={**(change or {}), "suggestible": None})
     assert "Rope 0" in str(everything[1].suggested_sections) or quizzes == 30
     assert everything[1].suggested_sections != offer.names
 
@@ -625,7 +627,7 @@ async def test_a_heading_nobody_may_be_told_takes_no_place_either():
     assert (await reading([unseen, CARE]))[1].suggested_sections == CARE[2][:1]
     offer, record, _ = await reading([rental, twin, CARE])
     assert offer.names == record.suggested_sections == ("Rope drying after a long wet winter",)
-    assert (await reading([rental, CARE], withheld=None))[0] == Offer(NOTHING_CLOSE)
+    assert (await reading([rental, CARE], change={"suggestible": None}))[0] == Offer(NOTHING_CLOSE)
 
 
 @pytest.mark.parametrize("answer", [True, None, 0, "false"], ids=["yes", "nothing", "zero", "a text"])
@@ -653,17 +655,34 @@ async def test_a_rule_or_a_wider_search_that_fails_records_no_section(caplog):
     assert caplog.messages[1:] == ["event=consult_documents_search_failed error=TimeoutError"]
 
 
-async def test_the_rule_is_one_that_can_be_called_and_nobodys_by_default():
+async def test_the_rule_is_one_that_can_be_called():
     for odd in (False, "Exam", ()):
         with pytest.raises(TypeError):
             await reading([CARE], withheld=odd)
     with pytest.raises(TypeError):
         await reading([CARE], change={"suggestible": ["Care"]})
-    view = await shelf(CARE)
+
+
+@pytest.mark.parametrize("change", [{}, {"company_id": ""}, {"embedder": None}, {"role": "ROOM"}],
+                         ids=["a reader", "no company", "no embedder", "nobody"])
+async def test_sections_are_suggested_only_by_a_rule_that_was_given(change):
+    """Said before anything is read, whoever asks, so a host that forgot it hears of it on its first turn."""
+    spy = SpyStore(await shelf(CARE))
+    who = {**dict(embedder=KeyedEmbedder(), company_id=GYM, persona_id="GUIDE", role="STAFF", room=None, seal=OPEN),
+           **change}
+    for forgot in ({}, {"withheld": None}):
+        with pytest.raises(TypeError, match="suggest_sections needs withheld; every_name_may_be_offered"):
+            await documents_for_turn(spy, settings=SETTINGS, **forgot, **who)
+    assert spy.searches == []
+
+
+async def test_a_turn_that_suggests_nothing_needs_no_rule_and_does_not_ask_one():
+    view, quiet = await shelf(CARE), replace(SETTINGS, suggest_sections=False)
     who = dict(embedder=KeyedEmbedder(), company_id=GYM, persona_id="GUIDE", role="STAFF", room=None, seal=OPEN)
-    assert (await documents_for_turn(view, settings=SETTINGS, **who)).access.suggestible is None
-    quiet = await documents_for_turn(view, settings=replace(SETTINGS, suggest_sections=False), withheld=boom, **who)
-    assert quiet.access.suggestible is None
+    for rule in ({}, {"withheld": boom}):
+        assert (await documents_for_turn(view, settings=quiet, **rule, **who)).access.suggestible is None
+    told = await documents_for_turn(view, settings=SETTINGS, withheld=TELL_ALL, **who)
+    assert set(told.access.suggestible.values()) == {CARE[2]}
 
 
 # ── the question ─────────────────────────────────────────────────────────────────────────────────

@@ -11,6 +11,7 @@ from cogno_anima.types import ToolResult
 
 from cogno_cortex import build_dispatcher
 from cogno_cortex.documents import turn as mod
+from cogno_cortex.documents.did_you_mean import every_name_may_be_offered
 from cogno_cortex.documents.readers import company_owner_key, model_reads_every_document as OPEN, owner_key
 from cogno_cortex.documents.turn import (CappedConsult, OutlineRows, TurnDocuments, TurnSettings,
                                          consult_from_trace, consult_trace, consult_trace_entry,
@@ -156,6 +157,7 @@ async def test_the_skill_gets_what_it_must_not_choose():
         return build_dispatcher(manifests, metadata=metadata)
 
     turn = await offer(st, "LEAD", build=build, tool_names=["reply", "", None],
+                       withheld=every_name_may_be_offered,
                        settings=settings(whole_doc_chars=900, max_whole_chars=1800, suggest_sections=True))
     got = turn.access
     assert (got.owner_key, got.profile, got.embed_model) == (owner_key(GYM, "GUIDE"), "LEAD", MODEL_A)

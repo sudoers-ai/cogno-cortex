@@ -11,7 +11,7 @@ from cogno_anima.types import ToolResult
 
 from cogno_cortex import build_dispatcher
 from cogno_cortex.documents import turn as mod
-from cogno_cortex.documents.readers import company_owner_key, owner_key
+from cogno_cortex.documents.readers import company_owner_key, model_reads_every_document as OPEN, owner_key
 from cogno_cortex.documents.turn import (CappedConsult, OutlineRows, TurnDocuments, TurnSettings,
                                          consult_from_trace, consult_trace, consult_trace_entry,
                                          documents_for_turn, names_a_document, report_consult_usage,
@@ -41,7 +41,7 @@ def settings(**kw) -> TurnSettings:
 
 async def offer(st, role="STAFF", **kw):
     base = dict(settings=settings(), embedder=KeyedEmbedder(), company_id=GYM, persona_id="GUIDE", role=role,
-                room=None, seal=None, user_text="tell me about ropes")
+                room=None, seal=OPEN, user_text="tell me about ropes")
     return await documents_for_turn(PersonaDocumentView(st, RULES, max_documents=50), **{**base, **kw})
 
 
@@ -74,7 +74,7 @@ async def test_without_one_of_the_four_there_is_no_tool(missing, caplog):
     st, _ = await shelf(*SHELF)
     assert await offer(st, **missing) is None
     assert await documents_for_turn(None, settings=settings(), embedder=KeyedEmbedder(), company_id=GYM,
-                                    persona_id="GUIDE", role="STAFF", room=None, seal=None) is None
+                                    persona_id="GUIDE", role="STAFF", room=None, seal=OPEN) is None
     assert caplog.messages == []
 
 
@@ -86,7 +86,7 @@ async def test_for_a_reader_who_is_nobody_the_store_is_not_asked(nobody, caplog)
         async def readable_documents(self, key, *, profile): heard.append(profile)
 
     assert await documents_for_turn(Listening(), settings=settings(), embedder=KeyedEmbedder(), company_id=GYM,
-                                    persona_id="GUIDE", seal=None, on_unreadable=lambda: heard.append("down"),
+                                    persona_id="GUIDE", seal=OPEN, on_unreadable=lambda: heard.append("down"),
                                     **{"room": None, **nobody}) is None
     assert heard == [] == caplog.messages
 
@@ -94,7 +94,7 @@ async def test_for_a_reader_who_is_nobody_the_store_is_not_asked(nobody, caplog)
 async def test_a_room_nobody_mentioned_is_an_error_and_not_a_private_conversation():
     """Left out, it would read what the writer reads, and answer it to everybody in the room."""
     st, _ = await shelf(("Payroll", ["OWNER@GUIDE"]), ("Chat rules", ["ROOM@GUIDE"]))
-    turn = dict(settings=settings(), embedder=KeyedEmbedder(), company_id=GYM, persona_id="GUIDE", role="OWNER", seal=None)
+    turn = dict(settings=settings(), embedder=KeyedEmbedder(), company_id=GYM, persona_id="GUIDE", role="OWNER", seal=OPEN)
     v = PersonaDocumentView(st, RULES, max_documents=50)
     with pytest.raises(TypeError, match="room"):
         await documents_for_turn(v, **turn)  # type: ignore[call-arg]
@@ -119,13 +119,26 @@ async def test_the_seal_is_said_and_what_it_hides_is_not_there():
                                  persona_id="GUIDE", role="STAFF", room=None)  # type: ignore[call-arg]
 
 
+@pytest.mark.parametrize("nothing", [None, False, "", ()], ids=repr)
+async def test_no_seal_is_said_by_its_name_and_never_by_an_empty_value(nothing):
+    st, _ = await shelf(*SHELF)
+    for change in ({}, {"embedder": None}, {"company_id": ""}):
+        with pytest.raises(TypeError, match="model_reads_every_document"):
+            await offer(st, seal=nothing, **change)
+    with pytest.raises(TypeError, match="model_reads_every_document"):
+        await documents_for_turn(None, settings=settings(), embedder=KeyedEmbedder(), company_id=GYM,
+                                 persona_id="GUIDE", role="STAFF", room=None, seal=nothing)
+    assert (await offer(st, seal=OPEN)).titles == ("Belay manual",)
+    assert await offer(st, seal=lambda store: None) is None
+
+
 async def test_a_store_that_does_not_answer_hides_the_tool(caplog):
     class Down:
         async def readable_documents(self, key, *, profile): raise TimeoutError("host=db.internal")
 
     heard = []
     common = dict(settings=settings(), embedder=KeyedEmbedder(), company_id=GYM, persona_id="GUIDE", role="STAFF",
-                  room=None, seal=None)
+                  room=None, seal=OPEN)
     assert await documents_for_turn(Down(), on_unreadable=lambda: heard.append(1), **common) is None
     assert await documents_for_turn(Down(), **common) is None
     assert heard == [1]

@@ -27,7 +27,7 @@ the least privileged role somebody else's documents.
 
 | Module | What it is for |
 | --- | --- |
-| `readers` | `ReaderRules`, the owner keys, the labels, the room keys. |
+| `readers` | `ReaderRules`, the owner keys, the labels, the room keys, the seal. |
 | `view` | `PersonaDocumentView`: a `DocumentStore` that a caller asks as one persona. |
 | `company` | `CompanyDocuments`: mark a document for personas, readers, rooms and targets. |
 | `turn` | `documents_for_turn`: the tool of one turn, its ceiling, its records. |
@@ -58,8 +58,9 @@ or indexed again. Three questions about a document are the host's and have to be
 `documents_for_turn` returns `None` when this reader has nothing to read, and the tool is then not offered.
 `role` is the person's and `room` is the group chat's; a room's profile given as a role reads nothing. `room`
 has no default: `room=None` says the conversation is private, and a call that leaves it out is a `TypeError`.
-`seal` wraps the store to take out documents no model may read. It has no default: `seal=None` says there are
-none.
+`seal` wraps the store to take out the documents no model may read, whoever asks: a contract still being
+written, for example. It has no default and `None` is refused. A host with nothing to keep back writes
+`seal=model_reads_every_document`, whose name is what it opens.
 
 Past `max_consults` the store is not touched and the model reads `turn_cap_message`. Each call leaves a
 record: `consult_trace` turns them into numbers and closed labels, and `report_consult_usage` hands each
@@ -86,6 +87,7 @@ measured on your data.
 | `ReaderRules(fold_unicode_case=True)` | A role spelled with a letter that only becomes ASCII in capitals. |
 | `ReaderRules(keyed_rooms=True)` | A room that presents its own key. Only for a store behind the view. |
 | `PersonaDocumentView(pass_other_keys=True)` | A key of another shape, handed to the store as it came. |
+| `seal=model_reads_every_document` | Every document its reader may read reaches the model. |
 | `KnowledgeShadow(answers=True)` | The text of the second path as the answer. |
 
 What the package logs is in [`LOGGING.md`](../LOGGING.md).

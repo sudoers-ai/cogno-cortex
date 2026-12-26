@@ -32,7 +32,7 @@ from cogno_anima.types import ToolResult
 from cogno_engram.textfold import fold
 
 from cogno_cortex.dispatcher import build_dispatcher
-from cogno_cortex.documents.readers import ReaderRules, owner_key
+from cogno_cortex.documents.readers import ReaderRules, owner_key, sealed
 from cogno_cortex.skills.consult_documents import (CONSULT_DOCUMENTS, META_DOCUMENTS_ACCESS, VALID_CUTS,
                                                    VALID_MODES, VALID_OUTCOMES, DocumentsAccess,
                                                    consult_documents_manifest, describe_documents)
@@ -97,7 +97,7 @@ class DocumentsTurn:
 
 async def documents_for_turn(store: Any, *, settings: TurnSettings, embedder: Any, company_id: str,
                              persona_id: str, role: Optional[str], room: Optional[str],
-                             seal: "Optional[Callable[[Any], Any]]", user_text: str = "",
+                             seal: "Callable[[Any], Any]", user_text: str = "",
                              tool_names: "Iterable[str]" = (),
                              build: "Callable[..., Any]" = build_dispatcher,
                              on_unreadable: "Optional[Callable[[], Any]]" = None
@@ -110,17 +110,17 @@ async def documents_for_turn(store: Any, *, settings: TurnSettings, embedder: An
       the reader is the room, whatever the role of who wrote: the whole room reads the answer. A value that is
       not a room's reads nothing. ``None`` says the conversation is private, and that has to be said: with a
       default, a host that forgot the room would read out what only the writer may read.
-    * ``seal`` wraps the store so that the documents no model may read are not in it. ``None`` says the host
-      has none, and that has to be said.
+    * ``seal`` wraps the store so that the documents no model may read are not in it
+      (:func:`~cogno_cortex.documents.readers.sealed`). ``None`` is a ``TypeError``: a host that has no such
+      document says so with :func:`~cogno_cortex.documents.readers.model_reads_every_document`.
     * ``build`` makes the dispatcher from the manifests. A host that puts its own gate around every skill
       passes its own; the tool only reads.
     * ``on_unreadable`` hears that the store did not answer. The log line carries the class of the error."""
+    store = sealed(store, seal)
     if store is None or embedder is None or not company_id or not persona_id:
         return None
     readers = settings.readers
     names = tuple(str(n) for n in tool_names if n)
-    if seal is not None:
-        store = seal(store)
     try:
         owner = owner_key(company_id, persona_id)
         profile = _reader(readers, role, room)

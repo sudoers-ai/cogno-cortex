@@ -16,6 +16,9 @@ on every persona (:func:`split_labels` refuses anything else).
 is a profile no person holds. A document that only SOME rooms read stores ``<ROOM>#G<key>``, where the key
 is a digest of the company and the group.
 
+**The seal** is the other question: which documents may no MODEL read, whoever its reader is. The host answers
+it with a wrapper of the store, and has to say so when there are none (:func:`model_reads_every_document`).
+
 Nothing here logs, and no exception carries the text it refused.
 """
 
@@ -23,7 +26,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Optional
@@ -32,8 +35,9 @@ __all__ = [
     "ALL_PERSONAS_MARK", "COMPANY_SEGMENT", "KB_SEGMENT", "LABEL_SEP", "ROOM_KEY_MARK",
     "FORBIDDEN_READER", "NO_PROFILE", "UNKNOWN_PROFILE",
     "InvalidProfiles", "NotALabelProduct", "ReaderRules",
-    "company_label_plan", "company_owner_key", "document_labels", "document_personas", "owner_key",
-    "persona_label", "personas_in", "room_key", "split_labels", "split_owner_key",
+    "company_label_plan", "company_owner_key", "document_labels", "document_personas",
+    "model_reads_every_document", "owner_key", "persona_label", "personas_in", "room_key", "sealed",
+    "split_labels", "split_owner_key",
 ]
 
 #: The middle segment of every document owner key. A stored key is never rewritten, so this and the four
@@ -111,6 +115,29 @@ def split_owner_key(key: Any) -> "Optional[tuple[str, str]]":
     if len(parts) != 3 or parts[1] != KB_SEGMENT:
         return None
     return parts[0], parts[2]
+
+
+# ── the seal: what no model may read ─────────────────────────────────────────────────────────────
+
+def sealed(store: Any, seal: "Callable[[Any], Any]") -> Any:
+    """``store`` without the documents ``seal`` keeps from every model, whoever is reading. ``None`` when
+    there is no store.
+
+    ``seal`` takes a store and returns it with those documents missing from it: not listed, not found by id,
+    not searched. Anything that cannot be called is a ``TypeError``, ``None`` first of all: a seal nobody
+    passed is not a company with nothing to seal. :func:`model_reads_every_document` says that one."""
+    if not callable(seal):
+        raise TypeError("seal takes a store; model_reads_every_document says that nothing is sealed")
+    return None if store is None else seal(store)
+
+
+def model_reads_every_document(store: Any) -> Any:
+    """The seal that keeps nothing back: ``store`` as it is.
+
+    To be written by name where a seal goes, because of what it opens: every document its reader may read
+    reaches the model, one that was only ever meant for people included, such as a contract still being
+    written."""
+    return store
 
 
 # ── the labels ───────────────────────────────────────────────────────────────────────────────────

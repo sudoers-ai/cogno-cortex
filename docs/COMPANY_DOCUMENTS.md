@@ -31,6 +31,7 @@ the least privileged role somebody else's documents.
 | `view` | `PersonaDocumentView`: a `DocumentStore` that a caller asks as one persona. |
 | `company` | `CompanyDocuments`: mark a document for personas, readers, rooms and targets, and say who reads it. |
 | `turn` | `documents_for_turn`: the tool of one turn, its ceiling, its records. |
+| `did_you_mean` | «Did you mean: A / B?» after a search that found nothing: `readable_names`, `offer_for_turn`. |
 | `team` | Four tools to arrange the documents in a conversation. |
 | `intake` | The declared type, the title, the check of the PDF reader, the pace of the indexing. |
 | `shadow` | `KnowledgeShadow`, a second path for `knowledge_search`. |
@@ -68,6 +69,32 @@ Past `max_consults` the store is not touched and the model reads `turn_cap_messa
 record: `consult_trace` turns them into numbers and closed labels, and `report_consult_usage` hands each
 spent embedding to the host.
 
+### «Did you mean: A / B?»
+
+A search that found nothing is often one name away from the answer. `did_you_mean` offers that name, a title
+or a section heading, and reads the answer. The name of a document says that it exists, so:
+
+- `readable_names` asks the store as ONE asker, with the arguments of `documents_for_turn`: the company, the
+  persona, the role, the `room`, the `seal`. It is the only source of names. A rule that is absent or cannot
+  be read gives none.
+- `withheld(document)` is the host's: is this a document whose name may not be offered? Only `False` says no,
+  and it has no default. A host that has none passes `every_name_may_be_offered`.
+- `Offer.outcome` is `offered`, `nothing_close`, `not_allowed` or `too_vague`. It is for the host to count.
+  The last three have the same empty question, no state and no block, so whoever asked cannot tell «you may
+  not know» from «nothing is close».
+
+`offer_for_turn` decides for one turn: the sections the reading itself cut come first, and then the names
+close to what the person wrote. Closeness is a `search_name(query, [(id, label), …], said="")` of the host.
+Without one, only an equal name counts; `shared_words`, whole words after one fold of accents and case, is
+passed by name. At most `MAX_OFFERED` names are offered, and names that fit alike go together or not at all: a
+query that fits more is `too_vague`. Twice as many names, or a query twice as long, are twice the work.
+
+The sentences are tables the host fills, `DidYouMeanWording` for the person and `AnswerWording` for the
+models. `question_text` quotes what the person wrote only through a `guard`. `with_question` puts the question
+after the reply. For the next message keep `offer_record` with the conversation; `pending_offer` gives it back
+to the same `asker_key`, inside `OfferLife`, and `picked` says in code which name was chosen, if one was. The
+executor reads a chosen section by its title, as this reader, and the store decides again.
+
 ### The team's tools
 
 The host puts a `TeamDocuments` in the tools' metadata, under `META_TEAM_DOCUMENTS`, on every turn. The tools
@@ -98,6 +125,8 @@ measured on your data.
 | `ReaderRules(fold_unicode_case=True)` | A role spelled with a letter that only becomes ASCII in capitals. |
 | `ReaderRules(keyed_rooms=True)` | A room that presents its own key. Only for a store behind the view. |
 | `PersonaDocumentView(pass_other_keys=True)` | A key of another shape, handed to the store as it came. |
+| `withheld=every_name_may_be_offered` | A question may have the name of every document its asker reads. |
+| `OfferLife(any_age=True)` | An answer picks a name however old the question is. |
 | `seal=model_reads_every_document` | Every document its reader may read reaches the model. |
 | `KnowledgeShadow(answers=True)` | The text of the second path as the answer. |
 

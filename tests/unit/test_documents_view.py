@@ -297,6 +297,77 @@ async def test_a_key_this_view_does_not_know_is_refused(key):
 
 # ── the store behind it ──────────────────────────────────────────────────────────────────────────
 
+@dataclass(frozen=True)
+class Marked:
+    """A document of the guide's alone, as a store gives it."""
+
+    id: str = "d1"
+    owner_key: str = COMPANY
+    profiles: tuple = ("STAFF@GUIDE",)
+
+
+class Listening:
+    """A store that keeps every call it gets."""
+
+    def __init__(self): self.heard = []
+
+    def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(name)
+
+        async def called(*args, **kwargs):
+            self.heard.append((name, args, kwargs))
+            return Marked() if name in ("get_document", "create_document") else KbSearchResult() if name == "search" else []
+        return called
+
+
+#: One call of each method of the port that takes an owner, with no value that is its default.
+ASKED = [
+    ("readable_documents", (), {"profile": "STAFF"}), ("list_documents", (), {}), ("get_document", ("d1",), {}),
+    ("read_served", ("d1",), {"profile": "STAFF", "after": 11, "limit": 13}),
+    ("search", (), {"profile": "STAFF", "text": "ropes", "vector": [0.5], "embed_model": "m@1", "limit": 9, "weights": ("w",)}),
+    ("get_original", ("d1",), {"version": 7}), ("get_version", ("d1", 7), {}), ("pending_drafts", (), {}),
+    ("version_text", ("d1",), {"version": 7, "page": 3, "after": 11, "limit": 13}),
+    ("create_document", (), {"title": "N", "profiles": ("STAFF",), "media_type": MD, "max_documents": 3}),
+    ("set_profiles", ("d1", ("STAFF",)), {}), ("delete_document", ("d1",), {"actor": "u7"}),
+    ("begin_version", ("d1",), {"sha256": "s", "embed_model": "m@1", "size_bytes": 5, "original": b"o", "now": NOW}),
+    ("add_chunks", ("d1", 7, ("c",)), {}), ("commit_version", ("d1", 7), {"pages": 4}),
+    ("fail_version", ("d1", 7), {"reason": "timeout"}),
+    ("save_draft", ("d1", 7), {"chunks": ("c",), "pages": 2, "estimated_tokens": 3, "expires_at": NOW}),
+    ("claim_draft", ("d1", 7), {"now": NOW}), ("discard_draft", ("d1", 7), {"actor": "u7"}),
+    ("purge_owner_subtree", (), {"actor": "u7"}), ("tombstones", (), {"limit": 7}), ("stored_original_bytes", (), {})]
+#: What the view answers for by itself when a persona asks: the label of the reader, and the company's ceiling.
+OF_THE_VIEW = {"readable_documents": {"profile": "STAFF@GUIDE"}, "read_served": {"profile": "STAFF@GUIDE"},
+               "search": {"profile": "STAFF@GUIDE"}, "create_document": {"profiles": ("STAFF@GUIDE",), "max_documents": 50}}
+
+
+@pytest.mark.parametrize("name,args,given", ASKED, ids=[name for name, _, _ in ASKED])
+async def test_the_store_hears_everything_the_caller_said(name, args, given):
+    """The version, the page, the actor, the limit: one that is dropped on the way is an answer to another
+    question, or a deletion nobody signed."""
+    if name in ("purge_owner_subtree", "tombstones", "stored_original_bytes"):
+        asks = [(GYM, GYM, {}, args)]
+    else:
+        labelled = ("d1", ("STAFF@GUIDE",)) if name == "set_profiles" else args
+        asks = [(COMPANY, COMPANY, {}, args), (GUIDE, COMPANY, OF_THE_VIEW.get(name, {}), labelled)]
+    for key, passed_key, changed, passed in asks:
+        inner = Listening()
+        await getattr(view(inner), name)(key, *args, **given)
+        assert inner.heard[-1] == (name, (passed_key, *passed), {**given, **changed}), key
+
+
+def test_no_argument_of_the_port_is_missing_from_the_calls_above():
+    calls = {name: (args, given) for name, args, given in ASKED}
+    for name, method in inspect.getmembers(DocumentStore, inspect.isfunction):
+        parameters = list(inspect.signature(method).parameters.values())[1:]
+        if parameters and parameters[0].name in ("owner_key", "owner_prefix"):
+            args, given = calls.pop(name)
+            named = {p.name for p in parameters[1 + len(args):]}
+            assert named == set(given), name
+            assert all(given[p.name] != p.default for p in parameters if p.name in given), name
+    assert not calls
+
+
 def test_every_owner_method_of_the_port_is_translated():
     """A method the port gains and this view does not define is refused when it is asked for, so it cannot be
     read under the wrong key; this says so before that."""

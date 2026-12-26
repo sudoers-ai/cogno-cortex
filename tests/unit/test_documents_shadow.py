@@ -401,7 +401,17 @@ async def test_what_passes_the_floor(floor, kept):
     s = shadow(Reader(graph=[(0, 0, 11, [ROPE, SHOES])]), floor=floor)
     new = await s.observe("gym", "rope chalk", audience="team")
     assert [t["kept"] for t in new["top"]] == kept and [t["score"] for t in new["top"]] == [0.5, 0.0]
+    assert new["decision"] == ("relevant" if any(kept) else "nothing_relevant")
     assert new["old_relevant"] == new["old_relevant_kept"] == sum(kept)
+
+
+async def test_a_source_that_failed_is_never_an_answer_of_nothing():
+    """«Nothing is recorded» is a claim about every source, and one of them could not be asked."""
+    for broken, decision, answer in (([], "nothing_relevant", {"text": "", "whole": False}), ([SOURCE_GRAPH], DECISION_ERROR, None)):
+        reader = Reader(graph=[], failed=broken)
+        new = await shadow(reader, named=("Rui",), answers=True, partial_sentence=PARTIAL).observe("gym", "rope", audience="team")
+        assert (new["decision"], new["failed"], new.get("_answer")) == (decision, broken, answer)
+        assert reader.asked[0][2] == {"audience": "team", "memory_scope": None, "anchors": ["Rui"]}
 
 
 async def test_a_partial_answer_is_about_somebody_and_says_so():

@@ -848,10 +848,6 @@ def test_a_record_is_for_its_asker_in_its_time():
         assert pending_offer(stored, names=NOW_READ, now=100, life=LIFE) is None
     for clock in (160.5, 99, None, math.nan, math.inf, "100"):
         assert pending_offer(RECORD, names=NOW_READ, now=clock, life=LIFE) is None
-        forever = replace(LIFE, any_age=True)
-        assert pending_offer(RECORD, names=NOW_READ, now=clock, life=forever) == RECORD
-        assert pending_offer(RECORD, names=NOW_READ, now=clock, life=replace(LIFE, any_age=1)) is None
-        assert pending_offer({**RECORD, "at": math.nan}, names=NOW_READ, now=clock, life=forever) is None
 
 
 @pytest.mark.parametrize("turns,seconds", [
@@ -860,6 +856,20 @@ def test_a_record_is_for_its_asker_in_its_time():
 def test_a_life_has_an_end(turns, seconds):
     with pytest.raises(ValueError):
         OfferLife(turns=turns, seconds=seconds)
+
+
+def test_what_a_host_that_says_nothing_gets():
+    """No person's words looked for, an equal name only, and no way to keep an offer open for ever."""
+    said = {function: {name for name, one in inspect.signature(function).parameters.items()
+                       if one.default is not inspect.Parameter.empty}
+            for function in (readable_names, offer_for_turn, did_you_mean, pending_offer, carry_offer, OfferLife, AnswerRules)}
+    assert said == {readable_names: {"tool_names", "asked", "search_name"}, offer_for_turn: {"asked", "search_name"},
+                    did_you_mean: {"search_name", "said"}, pending_offer: set(), carry_offer: set(), OfferLife: set(),
+                    AnswerRules: {"search_name"}}
+    assert [inspect.signature(function).parameters[name].default for function, name in (
+        (readable_names, "asked"), (readable_names, "search_name"), (offer_for_turn, "asked"),
+        (offer_for_turn, "search_name"), (did_you_mean, "search_name"), (AnswerRules, "search_name"))] == [
+        "", None, "", None, None, None]
 
 
 def test_an_offer_nobody_read_yet_waits_one_turn_more():

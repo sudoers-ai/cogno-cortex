@@ -56,12 +56,12 @@ from cogno_cortex.skills.consult_documents import (CONSULT_DOCUMENTS, MAX_SUGGES
                                                    OUTCOME_HITS, OUTCOME_NOTHING_RELEVANT, _section_passages)
 
 __all__ = ["ASK_MAX_CHARS", "COPY_REMOVED", "MAX_NAMES", "MAX_OFFERED", "MAX_PLACE_WORDS", "MAX_READ_CHARS",
-           "MAX_TRIED", "MIN_ASKED_CHARS", "NOTHING_CLOSE", "NOT_ALLOWED", "OFFERED", "SENTENCE_REMOVED", "TOO_VAGUE", "VALID_OFFERS",
-           "AnswerRules", "AnswerWording", "DidYouMeanWording", "NameOption", "NamesFound", "Offer",
-           "OfferLife", "ReadableNames", "SearchName", "asker_key", "before_question", "carry_offer",
-           "did_you_mean", "every_name_may_be_offered", "executor_block", "offer_for_turn", "offer_record",
-           "offer_trace", "pending_ask", "pending_offer", "picked", "question_text", "readable_names",
-           "shared_words", "stamp_pending_ask", "with_question"]
+           "MAX_TRIED", "MIN_ASKED_CHARS", "NOTHING_CLOSE", "NOT_ALLOWED", "OFFERED", "SENTENCE_REMOVED",
+           "TOO_VAGUE", "VALID_OFFERS", "AnswerRules", "AnswerWording", "DidYouMeanWording", "NameOption",
+           "NamesFound", "Offer", "OfferLife", "ReadableNames", "SearchName", "asker_key",
+           "before_question", "carry_offer", "did_you_mean", "every_name_may_be_offered", "executor_block",
+           "offer_for_turn", "offer_record", "offer_trace", "pending_ask", "pending_offer", "picked",
+           "question_text", "readable_names", "shared_words", "stamp_pending_ask", "with_question"]
 
 log = logging.getLogger(__name__)
 
@@ -140,8 +140,13 @@ def _key(owner: str, profile: str) -> str:
 def asker_key(readers: ReaderRules, *, company_id: str, persona_id: str, role: Optional[str],
               room: Optional[str]) -> str:
     """The 16 hexadecimal digits that name one reader of one persona of one company, the ``asker`` of
-    :func:`readable_names` and of an offer, for :func:`pending_offer` to know them again. ``room`` as in :func:`readable_names`. Whoever cannot be placed is ``""``, which is
-    nobody and never the same as somebody else."""
+    :func:`readable_names` and of an offer, for :func:`pending_offer` to know them again. ``room`` as in
+    :func:`readable_names`. Whoever cannot be placed is ``""``, which is nobody and never the same as somebody
+    else.
+
+    It names a READER and not a person: two people of one role, talking to one persona of one company, have one
+    key, and may be told the same names. What keeps the question of one from the answer of the other is where the
+    host keeps the record: with the conversation it was asked in."""
     try:
         who = _who(readers, company_id, persona_id, role, room)
     except Exception:  # noqa: BLE001 — a rule that cannot be read is nobody
@@ -168,8 +173,9 @@ async def readable_names(store: Any, *, readers: ReaderRules, company_id: str, p
 
     A document of another owner is left out even when the store returns it, and so is a name of more than
     :data:`~cogno_cortex.skills.consult_documents.MAX_TITLE_CHARS` characters, one with a character that is not
-    seen, or one in which personal data is found. Of two documents with one title the first is read, as in the outline of the turn. When anything
-    here raises, the ``seal`` included, there is no name at all, and the log has the class of the error."""
+    seen, or one in which personal data is found. Of two documents with one title the first is read, as in the
+    outline of the turn. When anything here raises, the ``seal`` included, there is no name at all, and the log
+    has the class of the error."""
     sealed(None, seal)                          # one that cannot be called is a mistake of the code, said at once
     if not callable(withheld):
         raise TypeError("withheld takes a document; every_name_may_be_offered says that none is")
@@ -616,14 +622,11 @@ def before_question(reply: Any, wordings: "Iterable[DidYouMeanWording]") -> str:
 @dataclass(frozen=True)
 class OfferLife:
     """How long the names of a question may be answered, in the ``turns`` that may read them and in
-    ``seconds``. Neither has a default.
-
-    ``any_age=True``: UNSAFE, and armed by ``True`` alone. The clock is not read, and a «yes, the first» of
-    next week picks a name of today."""
+    ``seconds``. Neither has a default and neither is without an end: a «yes, the first» of next week is not an
+    answer to a question of today."""
 
     turns: int
     seconds: float
-    any_age: bool = False
 
     def __post_init__(self) -> None:
         if type(self.turns) is not int or self.turns < 1:
@@ -661,9 +664,9 @@ def pending_offer(stored: Any, *, names: ReadableNames, now: float,
         return None
     if not set(options) <= set(names.sections):
         return None
-    if type(turns) is not int or not 0 <= turns < life.turns or at is None:
+    if type(turns) is not int or not 0 <= turns < life.turns:
         return None
-    if life.any_age is not True and (clock is None or not 0 <= clock - at <= life.seconds):
+    if at is None or clock is None or not 0 <= clock - at <= life.seconds:
         return None
     return {"options": list(options), "asker": names.asker, "at": at, "turns": turns}
 
@@ -707,7 +710,8 @@ def picked(text: Any, options: "Sequence[str]", rules: AnswerRules) -> str:
     """The ONE of ``options`` this message picks, or ``""``: nobody can say which, and nothing is guessed.
 
     A no picks nothing. Then the name the message has, when ``search_name`` is sure of one; then the place in
-    the list, when it says one place and no more, in a message of at most :data:`MAX_PLACE_WORDS` words; then a yes, when one name was offered."""
+    the list, when it says one place and no more, in a message of at most :data:`MAX_PLACE_WORDS` words; then a
+    yes, when one name was offered."""
     said = text if isinstance(text, str) else ""
     if not all(map(_is_name, options)) or not options or not said.strip():
         return ""

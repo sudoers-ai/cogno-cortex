@@ -116,12 +116,12 @@ async def documents_for_turn(store: Any, *, settings: TurnSettings, embedder: An
     * ``seal`` wraps the store so that the documents no model may read are not in it
       (:func:`~cogno_cortex.documents.readers.sealed`). ``None`` is a ``TypeError``: a host that has no such
       document says so with :func:`~cogno_cortex.documents.readers.model_reads_every_document`.
-    * ``withheld(document)`` is the rule of
-      :func:`~cogno_cortex.documents.did_you_mean.readable_names`: may its NAME not be offered? Only ``False``
-      says no. With it, and with ``suggest_sections``, a document kept back and a heading nobody may be told
-      (personal data, a character nobody sees, the second document of one title) take no place among the sections a reading that found
-      nothing records, so what is recorded is the same with that document and without it. ``None``, the default,
-      records any section, and then how few are left says that something was kept back.
+    * ``withheld(document)`` is the rule of :func:`~cogno_cortex.documents.did_you_mean.readable_names`: may its
+      NAME not be offered? Only ``False`` says no. With it, and with ``suggest_sections``, a document kept back
+      and a heading nobody may be told (personal data, a character nobody sees, the second document of one
+      title) take no place among the sections a reading that found nothing records, so what is recorded is the
+      same with that document and without it. ``None``, the default, records any section, and then how few are
+      left says that something was kept back.
     * ``build`` makes the dispatcher from the manifests. A host that puts its own gate around every skill
       passes its own; the tool only reads.
     * ``on_unreadable`` hears that the store did not answer. The log line carries the class of the error."""

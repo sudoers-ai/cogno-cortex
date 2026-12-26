@@ -96,19 +96,25 @@ is all in its subsections, and whoever picked one would be asked the same again.
 gives it, and the same `search_name`, to `readable_names` too: the headings close to it are tried the way the
 tool reads a section, at most `MAX_TRIED` searches of the store, and the ones that open are the names compared.
 
-Closeness is a `search_name(query, [(id, label), …], said="")` of the host.
-Without one, only an equal name counts; `shared_words`, whole words after one fold of accents and case, is
-passed by name. At most `MAX_OFFERED` names are offered, and names that fit alike go together or not at all: a
-query that fits more is `too_vague`. Twice as many names, or a query twice as long, are twice the work.
+Closeness is a `search_name(query, [(id, label), …], said="")` of the host. Without one, only an equal name
+counts; `shared_words`, whole words after one fold of accents and case, is passed by name. At most `MAX_OFFERED`
+names are offered, and names that fit alike go together or not at all: a query that fits more is `too_vague`.
+Twice as many names, or a query twice as long, are twice the work.
 
-The sentences are tables the host fills, `DidYouMeanWording` for the person and `AnswerWording` for the
-models. `question_text` quotes what the person wrote only through a `guard`. `with_question` puts the question
-after the reply. For the next message keep `offer_record` with the conversation; `pending_offer` gives it back
-to the same asker, inside `OfferLife`, and only while every name in it is still one of the names `readable_names`
-gives them now: a document closed, kept back or deleted since the question reaches no prompt. `picked` says in code which name was
-chosen, if one was; a place in the list («the second one») counts in a message of at most `MAX_PLACE_WORDS`
-words, because a number in a sentence counts something else. The executor reads a chosen section by its title, as this reader, and the store decides
-again.
+The sentences are tables the host fills, `DidYouMeanWording` for the person and `AnswerWording` for the models.
+`question_text` quotes what the person wrote only through a `guard`. `with_question` puts the question after the
+reply. For the next message keep `offer_record` with the conversation; `pending_offer` gives it back to the same
+asker, inside `OfferLife`, and only while every name in it is still one of the names `readable_names` gives them
+now: a document closed, kept back or deleted since the question reaches no prompt. `picked` says in code which
+name was chosen, if one was; a place in the list («the second one») counts in a message of at most
+`MAX_PLACE_WORDS` words, because a number in a sentence counts something else. The executor reads a chosen
+section by its title, as this reader, and the store decides again.
+
+A host that says nothing more gets the narrow side of each choice: no `asked`, so only the sections the reading
+cut; no `search_name`, so only an equal name; a record with no asker, or of another, is dropped; an offer ends.
+`withheld` is the one to write with care: `every_name_may_be_offered` is right only where no document has a name
+that says too much. The asker of a record is a reader and not a person: two people of one role have one
+`asker_key`, so keep the record with the conversation the question was asked in, never by role.
 
 ### The team's tools
 
@@ -142,7 +148,6 @@ measured on your data.
 | `PersonaDocumentView(pass_other_keys=True)` | A key of another shape, handed to the store as it came. |
 | `withheld=every_name_may_be_offered` | A question may have the name of every document its asker reads. |
 | `documents_for_turn(…, suggest_sections=True)` with no `withheld` | A document kept back changes how many sections are offered. |
-| `OfferLife(any_age=True)` | An answer picks a name however old the question is. |
 | `seal=model_reads_every_document` | Every document its reader may read reaches the model. |
 | `KnowledgeShadow(answers=True)` | The text of the second path as the answer. |
 

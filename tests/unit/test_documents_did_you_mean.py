@@ -525,8 +525,7 @@ async def test_from_the_reading_to_the_section_that_was_picked():
     assert offer.names == ("Rope storage",) and offer.asker == names.asker
     reply, _ = with_question("I did not find it.", question_text(offer, EN), [EN])
     assert reply == "I did not find it.\n\nI found nothing on that. Did you mean: Rope storage?"
-    kept = pending_offer(offer_record(offer, now=100), now=130, life=LIFE, asker=asker_key(
-        RULES, **{k: v for k, v in who.items() if k != "seal"}))
+    kept = pending_offer(offer_record(offer, now=100), now=130, life=LIFE, names=await ask_shelf(view))
     section = picked("the rope one", kept["options"], AnswerRules(YES, NO, {}, shared_words))
     _, read = await one_turn("the rope one", query=section, section=section)
     assert "about 0" in read and "about 1" not in read
@@ -660,7 +659,7 @@ def test_the_asker_cannot_tell_why_nothing_was_offered(caplog):
         question = question_text(offer, EN, asked=asked, guard=str)
         record = offer_record(offer, now=1)
         seen.append((question, with_question("Nothing.  ", question, [EN]), record, offer_trace(offer),
-                     pending_offer(record, asker=names.asker, now=1, life=LIFE), offer.names, offer.asker))
+                     pending_offer(record, names=names, now=1, life=LIFE), offer.names, offer.asker))
     assert seen == [("", ("Nothing.  ", ()), None, None, None, (), "")] * 4
     assert question_text(None, EN) == "" and offer_record(None, now=1) is None and caplog.messages == []
 
@@ -748,14 +747,15 @@ def test_what_the_voice_wrote_is_what_comes_before_the_question():
 # ── the state ────────────────────────────────────────────────────────────────────────────────────
 
 RECORD = offer_record(Offer(OFFERED, ("Rope care", "Knots"), "asker"), now=100)
+NOW_READ = ReadableNames("asker", ("A title",), ("Knots", "Rope care", "K", *"abcd"))
 
 
 def test_the_record_has_the_names_who_they_are_for_and_when():
     assert RECORD == {"options": ["Rope care", "Knots"], "asker": "asker", "at": 100.0, "turns": 0}
-    assert pending_offer(RECORD, asker="asker", now=160, life=LIFE) == RECORD
+    assert pending_offer(RECORD, names=NOW_READ, now=160, life=LIFE) == RECORD
     three = {**RECORD, "options": ["Rope care", "Knots", "K"]}
-    assert pending_offer(three, asker="asker", now=100, life=OfferLife(1, 0.5)) == three
-    assert pending_offer({**RECORD, "turns": 1, "more": 1}, asker="asker", now=100, life=LIFE) == {**RECORD, "turns": 1}
+    assert pending_offer(three, names=NOW_READ, now=100, life=OfferLife(1, 0.5)) == three
+    assert pending_offer({**RECORD, "turns": 1, "more": 1}, names=NOW_READ, now=100, life=LIFE) == {**RECORD, "turns": 1}
 
 
 @pytest.mark.parametrize("change", [
@@ -767,21 +767,48 @@ def test_the_record_has_the_names_who_they_are_for_and_when():
     {"at": 10 ** 400},
 ], ids=lambda change: None)
 def test_a_record_that_is_not_whole_is_nothing(change):
-    assert pending_offer({**RECORD, **change}, asker="asker", now=100, life=LIFE) is None
+    assert pending_offer({**RECORD, **change}, names=NOW_READ, now=100, life=LIFE) is None
+
+
+@pytest.mark.parametrize("closed", ["the readers changed", "deleted", "kept back", "renamed", "a new version"])
+async def test_a_name_that_may_no_longer_be_told_reaches_no_prompt(closed):
+    """Asked about in one message, gone before the next: neither the scope guard nor the executor hears of it."""
+    st, owner = store(), company_owner_key(GYM)
+    ids = {title: await publish(st, owner, title=title, profiles=["STAFF@GUIDE"], model=MODEL_A,
+                                chunks=[("a", (heading,), None, axis(1)), ("b", (f"{title} notes",), None, axis(2))])
+           for title, heading in (("Belay manual", "Rope storage"), ("Care", "Rope drying"))}
+    view = PersonaDocumentView(st, RULES, max_documents=50)
+    names = await ask_shelf(view, asked="ropes", search_name=shared_words)
+    record = offer_record(did_you_mean("ropes", names, search_name=shared_words), now=100)
+    assert set(record["options"]) == {"Rope storage", "Rope drying"}
+    assert pending_offer(record, names=await ask_shelf(view), now=110, life=LIFE) == record
+    withheld = TELL_ALL
+    if closed == "the readers changed":
+        await st.set_profiles(owner, ids["Care"], ["OWNER@GUIDE"])
+    elif closed == "kept back":
+        def withheld(doc):
+            return doc.title == "Care"
+    else:
+        await st.delete_document(owner, ids["Care"])
+    if closed in ("renamed", "a new version"):
+        await publish(st, owner, title="Care" if closed == "a new version" else "Rope drying", model=MODEL_A,
+                      profiles=["STAFF@GUIDE"], chunks=[("a", ("Washing",), None, axis(1)), ("b", ("X",), None, axis(2))])
+    kept = pending_offer(record, names=await ask_shelf(view, withheld=withheld), now=110, life=LIFE)
+    options = (kept or {}).get("options") or ()
+    assert (kept, pending_ask(options, ANSWERS), executor_block(options, "", ANSWERS)) == (None, "", "")
 
 
 def test_a_record_is_for_its_asker_in_its_time():
-    for nobody in ("", None, "someone"):
-        assert pending_offer({**RECORD, "asker": nobody if nobody != "someone" else "asker"}, asker=nobody, now=100,
-                             life=LIFE) is None
+    for asker, names in (("", ReadableNames()), ("asker", replace(NOW_READ, asker="someone")), ("asker", ReadableNames())):
+        assert pending_offer({**RECORD, "asker": asker}, names=names, now=100, life=LIFE) is None
     for stored in (None, [], "x"):
-        assert pending_offer(stored, asker="asker", now=100, life=LIFE) is None
+        assert pending_offer(stored, names=NOW_READ, now=100, life=LIFE) is None
     for clock in (160.5, 99, None, math.nan, math.inf, "100"):
-        assert pending_offer(RECORD, asker="asker", now=clock, life=LIFE) is None
+        assert pending_offer(RECORD, names=NOW_READ, now=clock, life=LIFE) is None
         forever = replace(LIFE, any_age=True)
-        assert pending_offer(RECORD, asker="asker", now=clock, life=forever) == RECORD
-        assert pending_offer(RECORD, asker="asker", now=clock, life=replace(LIFE, any_age=1)) is None
-        assert pending_offer({**RECORD, "at": math.nan}, asker="asker", now=clock, life=forever) is None
+        assert pending_offer(RECORD, names=NOW_READ, now=clock, life=forever) == RECORD
+        assert pending_offer(RECORD, names=NOW_READ, now=clock, life=replace(LIFE, any_age=1)) is None
+        assert pending_offer({**RECORD, "at": math.nan}, names=NOW_READ, now=clock, life=forever) is None
 
 
 @pytest.mark.parametrize("turns,seconds", [

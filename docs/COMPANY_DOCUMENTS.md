@@ -103,8 +103,10 @@ query that fits more is `too_vague`. Twice as many names, or a query twice as lo
 The sentences are tables the host fills, `DidYouMeanWording` for the person and `AnswerWording` for the
 models. `question_text` quotes what the person wrote only through a `guard`. `with_question` puts the question
 after the reply. For the next message keep `offer_record` with the conversation; `pending_offer` gives it back
-to the same `asker_key`, inside `OfferLife`, and `picked` says in code which name was chosen, if one was. The
-executor reads a chosen section by its title, as this reader, and the store decides again.
+to the same asker, inside `OfferLife`, and only while every name in it is still one of the names `readable_names`
+gives them now: a document closed, kept back or deleted since the question reaches no prompt. `picked` says in code which name was
+chosen, if one was. The executor reads a chosen section by its title, as this reader, and the store decides
+again.
 
 ### The team's tools
 

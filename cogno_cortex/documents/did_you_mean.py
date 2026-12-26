@@ -25,7 +25,8 @@ together or not at all, at most :data:`MAX_OFFERED`: a query that fits more has 
 
 **The question is written by the host's words** (:class:`DidYouMeanWording`), goes after the reply and never
 in its place, and its names are copied, never written by a model. The next message is read in code
-(:func:`picked`), for as long as :class:`OfferLife` says and only by the asker the question was made for.
+(:func:`picked`), for as long as :class:`OfferLife` says, only by the asker the question was made for and only
+while they may still be told every name it had (:func:`pending_offer`).
 
 Nothing here writes a reply, a state or a turn, but for :func:`stamp_pending_ask`: what is made is returned. A
 log line carries the class of an error and nothing else.
@@ -136,8 +137,8 @@ def _key(owner: str, profile: str) -> str:
 
 def asker_key(readers: ReaderRules, *, company_id: str, persona_id: str, role: Optional[str],
               room: Optional[str]) -> str:
-    """The 16 hexadecimal digits that name one reader of one persona of one company, for :func:`pending_offer`
-    to know them again. ``room`` as in :func:`readable_names`. Whoever cannot be placed is ``""``, which is
+    """The 16 hexadecimal digits that name one reader of one persona of one company, the ``asker`` of
+    :func:`readable_names` and of an offer, for :func:`pending_offer` to know them again. ``room`` as in :func:`readable_names`. Whoever cannot be placed is ``""``, which is
     nobody and never the same as somebody else."""
     try:
         who = _who(readers, company_id, persona_id, role, room)
@@ -639,13 +640,18 @@ def offer_record(offer: Optional[Offer], *, now: float) -> "Optional[dict[str, A
     return {"options": list(offer.names), "asker": offer.asker, "at": float(now), "turns": 0}
 
 
-def pending_offer(stored: Any, *, asker: str, now: float, life: OfferLife) -> "Optional[dict[str, Any]]":
-    """:func:`offer_record`'s record as it may be read now, by ``asker`` (:func:`asker_key`), or ``None``.
+def pending_offer(stored: Any, *, names: ReadableNames, now: float,
+                  life: OfferLife) -> "Optional[dict[str, Any]]":
+    """:func:`offer_record`'s record as it may be read now, or ``None``.
 
-    It comes from a store, so nothing in it is taken for granted. It is all there or it is nothing: with one
-    of two names lost, a «yes» would pick the other. It is not read by another asker (another company, another
-    room, a person whose role changed), after ``life``, or with a time that is not a time."""
-    if not isinstance(stored, Mapping) or not asker or stored.get("asker") != asker:
+    ``names`` is what :func:`readable_names` answers NOW, for whoever wrote the message being read: a question
+    may outlive a document. A name whose document was closed to this asker, kept back or deleted since is a name
+    they may no longer be told, and it reaches no prompt.
+
+    The record comes from a store, so nothing in it is taken for granted. It is all there or it is nothing:
+    with one of two names lost, a «yes» would pick the other. It is not read by another asker (another company,
+    another room, a person whose role changed), after ``life``, or with a time that is not a time."""
+    if not isinstance(stored, Mapping) or stored.get("asker") != names.asker:
         return None
     options, turns = stored.get("options"), stored.get("turns")
     at, clock = _finite(stored.get("at")), _finite(now)
@@ -653,11 +659,13 @@ def pending_offer(stored: Any, *, asker: str, now: float, life: OfferLife) -> "O
         return None
     if any(one != _line(one) or not _is_name(one) for one in options) or len(set(options)) != len(options):
         return None
+    if not set(options) <= set(names.sections):
+        return None
     if type(turns) is not int or not 0 <= turns < life.turns or at is None:
         return None
     if life.any_age is not True and (clock is None or not 0 <= clock - at <= life.seconds):
         return None
-    return {"options": list(options), "asker": asker, "at": at, "turns": turns}
+    return {"options": list(options), "asker": names.asker, "at": at, "turns": turns}
 
 
 def carry_offer(pending: "Optional[Mapping[str, Any]]", *, life: OfferLife,

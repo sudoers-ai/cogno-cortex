@@ -247,9 +247,10 @@ def boom(*_args, **_kw):
 @pytest.mark.parametrize("change,error", [
     ({"readers": None}, "AttributeError"), ({"role": 7}, "TypeError"), ({"company_id": "a/b"}, "ValueError"),
     ({"company_id": "  "}, "ValueError"), ({"persona_id": "*"}, "ValueError"), ({"withheld": boom}, "KeyError"),
+    ({"seal": boom}, "KeyError"), ({"seal": lambda store: store.nothing}, "AttributeError"), ({"seal": lambda store: None}, None),
     ({"tool_names": 5}, "TypeError"), ({"store": Broken()}, "ConnectionError"),
     ({"company_id": ""}, None), ({"company_id": None}, None), ({"persona_id": ""}, None), ({"store": None}, None),
-], ids=["no rule", "role", "company of two", "blank company", "persona", "withheld", "tools", "store",
+], ids=["no rule", "role", "company of two", "blank company", "persona", "withheld", "seal", "a seal of another store", "a seal of no store", "tools", "store",
         "empty company", "no company", "no persona", "no store"])
 async def test_a_rule_that_is_absent_or_unreadable_names_nothing(change, error, caplog):
     change = dict(change)

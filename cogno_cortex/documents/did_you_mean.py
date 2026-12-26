@@ -9,7 +9,7 @@ answer to the question. A name says that its document EXISTS, so it is kept as t
   the role, the room. What the host's ``withheld`` keeps back is taken out there too. A name that is close and
   may not be told is a name nobody compared.
 * **A rule that is absent or cannot be read names nothing.** No company, no reader, a room that is not one, a
-  store that raised, a ``withheld`` that raised: no name at all, never all of them.
+  store, a ``seal`` or a ``withheld`` that raised: no name at all, never all of them.
 * **Only what the tool opens is offered.** ``consult_documents`` reads one section by its heading. No argument
   of it opens a title, or a chapter whose text is all in its subsections: whoever picked one would be asked the
   same question again.
@@ -169,8 +169,8 @@ async def readable_names(store: Any, *, readers: ReaderRules, company_id: str, p
     A document of another owner is left out even when the store returns it, and so is a name of more than
     :data:`~cogno_cortex.skills.consult_documents.MAX_TITLE_CHARS` characters, one with a character that is not
     seen, or one in which personal data is found. Of two documents with one title the first is read, as in the outline of the turn. When anything
-    here raises there is no name at all, and the log has the class of the error."""
-    store = sealed(store, seal)
+    here raises, the ``seal`` included, there is no name at all, and the log has the class of the error."""
+    sealed(None, seal)                          # one that cannot be called is a mistake of the code, said at once
     if not callable(withheld):
         raise TypeError("withheld takes a document; every_name_may_be_offered says that none is")
     if store is None or not company_id or not persona_id:
@@ -180,6 +180,9 @@ async def readable_names(store: Any, *, readers: ReaderRules, company_id: str, p
         if who is None:
             return ReadableNames()
         owner, profile = who
+        store = sealed(store, seal)
+        if store is None:
+            return ReadableNames()
         documents = await store.readable_documents(owner, profile=profile)
         guarded = {*(str(n) for n in tool_names if n), CONSULT_DOCUMENTS}
         told = [doc for doc in documents if getattr(doc, "owner_key", None) == owner and withheld(doc) is False]

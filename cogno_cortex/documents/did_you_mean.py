@@ -56,8 +56,8 @@ from cogno_cortex.skills.consult_documents import (CONSULT_DOCUMENTS, MAX_SUGGES
                                                    OUTCOME_CONTINUED, OUTCOME_HITS, OUTCOME_NOTHING_RELEVANT,
                                                    _section_passages)
 
-__all__ = ["ASK_MAX_CHARS", "COPY_REMOVED", "MAX_NAMES", "MAX_OFFERED", "MAX_READ_CHARS", "MAX_TRIED",
-           "MIN_ASKED_CHARS", "NOTHING_CLOSE", "NOT_ALLOWED", "OFFERED", "SENTENCE_REMOVED", "TOO_VAGUE", "VALID_OFFERS",
+__all__ = ["ASK_MAX_CHARS", "COPY_REMOVED", "MAX_NAMES", "MAX_OFFERED", "MAX_PLACE_WORDS", "MAX_READ_CHARS",
+           "MAX_TRIED", "MIN_ASKED_CHARS", "NOTHING_CLOSE", "NOT_ALLOWED", "OFFERED", "SENTENCE_REMOVED", "TOO_VAGUE", "VALID_OFFERS",
            "AnswerRules", "AnswerWording", "DidYouMeanWording", "NameOption", "NamesFound", "Offer",
            "OfferLife", "ReadableNames", "SearchName", "asker_key", "before_question", "carry_offer",
            "did_you_mean", "every_name_may_be_offered", "executor_block", "offer_for_turn", "offer_record",
@@ -84,6 +84,9 @@ MAX_TRIED = 4 * MAX_OFFERED
 MIN_ASKED_CHARS = 3
 #: How much of what a person wrote is compared with the names. The rest is not read.
 MAX_READ_CHARS = 2_000
+#: The most words of a message in which one of them may pick by its place in the list: «the second one», and not
+#: «I have 2 kids», which counts something else.
+MAX_PLACE_WORDS = 3
 #: The longest pending request the scope guard of ``cogno-anima`` renders. A longer one loses its end there.
 ASK_MAX_CHARS = 160
 
@@ -707,7 +710,7 @@ def picked(text: Any, options: "Sequence[str]", rules: AnswerRules) -> str:
     """The ONE of ``options`` this message picks, or ``""``: nobody can say which, and nothing is guessed.
 
     A no picks nothing. Then the name the message has, when ``search_name`` is sure of one; then the place in
-    the list, when it says one place and no more; then a yes, when one name was offered."""
+    the list, when it says one place and no more, in a message of at most :data:`MAX_PLACE_WORDS` words; then a yes, when one name was offered."""
     said = text if isinstance(text, str) else ""
     if not options or not said.strip():
         return ""
@@ -718,7 +721,8 @@ def picked(text: Any, options: "Sequence[str]", rules: AnswerRules) -> str:
     if chosen:
         return chosen
     words = re.findall(r"[\w.]+", fold(said[:MAX_READ_CHARS]))
-    places = {rules.ordinals[word] for word in words if word in rules.ordinals}
+    short = len(words) <= MAX_PLACE_WORDS and len(said) <= MAX_READ_CHARS
+    places = {rules.ordinals[word] for word in words if word in rules.ordinals} if short else set()
     if len(places) == 1:
         place = places.pop()
         if place < len(options):

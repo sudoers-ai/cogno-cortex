@@ -838,14 +838,14 @@ def NO(text):
     return text.lower().startswith("no")
 
 
-ORDINALS = {"first": 0, "1": 0, "second": 1, "terceira": 2, "9": 8}
+ORDINALS = {"first": 0, "1": 0, "second": 1, "2": 1, "segunda": 1, "terceira": 2, "9": 8}
 RULES_OF_ANSWERS = AnswerRules(YES, NO, ORDINALS, shared_words)
 TWO = ["Rope care", "Rope storage"]
 
 
 @pytest.mark.parametrize("text,options,name", [
     ("the storage one", TWO, "Rope storage"), ("CÁRE", TWO, "Rope care"), ("rope", TWO, ""),
-    ("yes, rope, the second", TWO, "Rope storage"), ("first", TWO, "Rope care"), ("1", TWO, "Rope care"),
+    ("rope, the second", TWO, "Rope storage"), ("first", TWO, "Rope care"), ("1", TWO, "Rope care"),
     ("1.5", TWO, ""), ("first or second", TWO, ""), ("a terceira", TWO, ""), ("9", TWO, ""),
     ("À TERCEIRA", [*TWO, "Knots"], "Knots"), ("yes", TWO, ""), ("yes", ["Knots"], "Knots"), ("ok", ["Knots"], ""),
     ("no, the second", TWO, ""), ("no, storage", TWO, ""), ("", ["Knots"], ""), (" \n", ["Knots"], ""),
@@ -853,6 +853,19 @@ TWO = ["Rope care", "Rope storage"]
 ], ids=lambda value: str(value)[:12] if isinstance(value, str) else None)
 def test_an_answer_picks_one_name_or_none(text, options, name):
     assert picked(text, options, RULES_OF_ANSWERS) == name
+
+
+@pytest.mark.parametrize("text,name", [
+    ("I have 2 kids, what does the class cost?", ""), ("I have 2 kids", ""), ("is it open on day 2?", ""),
+    ("it is my first time here, where do I park?", ""), ("segunda o horário muda?", ""), ("yes, I have 2 kids", ""),
+    ("2", "Rope storage"), ("a segunda", "Rope storage"), ("the second one", "Rope storage"),
+    ("second, please", "Rope storage"), ("yes, the first!", "Rope care"),
+    ("2" + " " * MAX_READ_CHARS + "kids are too many", ""),
+], ids=["kids and a price", "kids", "a day", "a first time", "a weekday", "a yes and kids", "a number", "two words", "three",
+        "polite", "a yes", "past what is read"])
+def test_a_place_is_picked_only_by_a_short_message(text, name):
+    assert picked(text, TWO, RULES_OF_ANSWERS) == name
+    assert picked(text, [*TWO, "What the class costs"], replace(RULES_OF_ANSWERS, search_name=None)) == name
 
 
 def test_a_message_that_says_nothing_picks_nothing_and_a_long_one_is_read_to_a_point():

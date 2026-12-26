@@ -200,11 +200,13 @@ import json
 import logging
 import math
 import re
+import unicodedata
 from dataclasses import dataclass, replace
 from typing import Any, Collection, Iterable, Mapping, Optional, Sequence
 
 from pydantic import ConfigDict, field_validator
 
+from cogno_anima.security.detector import default_detector
 from cogno_anima.security.prompt_guard import sanitize_untrusted
 from cogno_anima.stages.scope_options import (EVIDENCE_PREFIX, GENERIC_SUBJECT_WORDS,
                                               has_evidence)
@@ -967,6 +969,20 @@ async def _section_passages(store: Any, owner_key: str, profile: str, wanted: st
     return mine, tuple(sorted(set(result.degradations or ())))
 
 
+def _is_name(line: str) -> bool:
+    """Is it something, no longer than a title is ever written and all of it seen? A longer one is not cut and
+    offered: a name that was cut is a name no document has. One with a control or a format character (Unicode's
+    ``Cc`` and ``Cf``: a joiner nobody sees, a mark that turns the line round) reads as another name than it is."""
+    return 0 < len(line) <= MAX_TITLE_CHARS and not any(unicodedata.category(one) in ("Cc", "Cf") for one in line)
+
+
+def _refused(title: str) -> bool:
+    """Is it a heading nobody may be told: personal data in it, or no name (:func:`_is_name`)? A passage with no
+    heading is not one."""
+    line = " ".join(title.split())
+    return bool(line) and (not _is_name(line) or bool(default_detector().detect(line)))
+
+
 async def _suggestible_passages(access: DocumentsAccess, told: "Mapping[str, Collection[str]]",
                                 variants: "Sequence[tuple[str, str]]",
                                 vectors: "Sequence[list[float]]",
@@ -974,7 +990,7 @@ async def _suggestible_passages(access: DocumentsAccess, told: "Mapping[str, Col
                                 lexical: bool) -> "list[_Fused]":
     """The passages a *nothing relevant* cut, as if the store had only the documents of ``told``.
 
-    A document left out may have filled a search, so one that came back full with too few of the
+    A passage under a heading nobody may be told takes no place either. What is left out may have filled a search, so one that came back full with too few of the
     others is asked again, four times as wide each time, until there are ``access.limit`` of them
     or the store has no more: all the searches together bring at most a third more than the last."""
     kept: list[tuple[str, Any]] = []
@@ -982,7 +998,7 @@ async def _suggestible_passages(access: DocumentsAccess, told: "Mapping[str, Col
         vector = vectors[i] if vectors else None
         wide, hits = access.candidates or access.limit, results[i][1].hits
         while True:
-            mine = [hit for hit in hits if str(hit.document_id) in told]
+            mine = [hit for hit in hits if str(hit.document_id) in told and not _refused(_section_title(hit))]
             if len(mine) >= access.limit or len(hits) < wide:
                 break
             wide *= 4

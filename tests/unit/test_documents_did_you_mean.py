@@ -622,8 +622,8 @@ async def test_a_heading_nobody_may_be_told_takes_no_place_either():
     rental = (GYM, "Rental parking", tuple(f"Rope: {who}@example.com" for who in ("ana", "bia", "eva")), ["STAFF@GUIDE"])
     twin = (GYM, "Rental parking", ("Rope twin", "Rope other"), ["STAFF@GUIDE"])
     unseen = (GYM, "Parking", tuple(f"Rope{mark}" for mark in ("\u200b", "\u202e", "\u2066")), ["STAFF@GUIDE"])
-    assert (await reading([unseen, CARE], change={"limit": 9}))[1].suggested_sections == CARE[2][:1]
-    offer, record, _ = await reading([rental, twin, CARE], change={"limit": 9})
+    assert (await reading([unseen, CARE]))[1].suggested_sections == CARE[2][:1]
+    offer, record, _ = await reading([rental, twin, CARE])
     assert offer.names == record.suggested_sections == ("Rope drying after a long wet winter",)
     assert (await reading([rental, CARE], withheld=None))[0] == Offer(NOTHING_CLOSE)
 

@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import logging
 import re
-import unicodedata
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Optional
@@ -34,10 +33,9 @@ from cogno_engram.textfold import fold
 
 from cogno_cortex.dispatcher import build_dispatcher
 from cogno_cortex.documents.readers import ReaderRules, owner_key, sealed
-from cogno_cortex.skills.consult_documents import (CONSULT_DOCUMENTS, MAX_TITLE_CHARS,
-                                                   META_DOCUMENTS_ACCESS, VALID_CUTS, VALID_MODES,
-                                                   VALID_OUTCOMES, DocumentsAccess, consult_documents_manifest,
-                                                   describe_documents)
+from cogno_cortex.skills.consult_documents import (CONSULT_DOCUMENTS, META_DOCUMENTS_ACCESS, VALID_CUTS,
+                                                   VALID_MODES, VALID_OUTCOMES, DocumentsAccess, _is_name,
+                                                   consult_documents_manifest, describe_documents)
 
 __all__ = ["CappedConsult", "ConsultUsage", "DocumentsTurn", "OutlineRows", "TurnDocuments",
            "TurnSettings", "consult_trace", "consult_trace_entry", "consult_from_trace",
@@ -180,8 +178,8 @@ def _suggestible(documents: "Iterable[Any]", withheld: "Callable[[Any], Any]",
         log.warning("event=documents_names_unreadable error=%s", type(exc).__name__)
         return {}
     left = {title: tuple(filter(_is_name, sections)) for title, sections in _safe_outline(told, names)}
-    return {str(getattr(doc, "id", "") or ""): left.pop(_one_line(getattr(doc, "title", ""), names), ())
-            for doc in told}
+    return {str(getattr(doc, "id", "") or ""): left.pop(title) for doc in told
+            if (title := _one_line(getattr(doc, "title", ""), names)) in left}
 
 
 def _reader(readers: ReaderRules, role: Optional[str], room: Optional[str]) -> Optional[str]:
@@ -200,13 +198,6 @@ def _reader(readers: ReaderRules, role: Optional[str], room: Optional[str]) -> O
 def _one_line(text: Any, names: "set[str]") -> str:
     """Third-party text as one line that forges no tool call and no header."""
     return " ".join(sanitize_untrusted(str(text or ""), names).split())
-
-
-def _is_name(line: str) -> bool:
-    """Is it something, no longer than a title is ever written and all of it seen? A longer one is not cut and
-    offered: a name that was cut is a name no document has. One with a control or a format character (Unicode's
-    ``Cc`` and ``Cf``: a joiner nobody sees, a mark that turns the line round) reads as another name than it is."""
-    return 0 < len(line) <= MAX_TITLE_CHARS and not any(unicodedata.category(one) in ("Cc", "Cf") for one in line)
 
 
 def _safe_sections(doc: Any, names: "set[str]") -> "tuple[str, ...]":

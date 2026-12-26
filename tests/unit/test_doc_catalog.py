@@ -16,7 +16,6 @@ import unicodedata
 import pytest
 from cogno_anima.security.prompt_guard import parses_as_tool_call
 
-from cogno_cortex.skills import doc_catalog as mod
 from cogno_cortex.skills.doc_catalog import (
     MAX_DOC_CHARS,
     SUMMARY_CHARS,
@@ -124,6 +123,75 @@ def test_two_spellings_of_one_name_are_one_topic(write):
     folder = write("size_guide.md", "# New")
     topics = KnowledgeCatalog(folder).topics()
     assert [(t.name, t.title) for t in topics] == [("size_guide", "New")]
+
+
+# ── a source in the folder's place ───────────────────────────────────────────────────────
+
+HOURS = ("opening-hours.md", "# Opening hours\n\nThe shop opens at nine.")
+RETURNS = ("returns.md", "# Returns\n\nBring it back within thirty days.")
+
+
+class Shelf:
+    """A host's source: it answers the set it holds, or raises the error it holds."""
+
+    def __init__(self, *texts):
+        self.holds = texts
+
+    def __call__(self):
+        if isinstance(self.holds, Exception):
+            raise self.holds
+        return self.holds
+
+
+async def test_the_very_same_set_is_parsed_once_and_counted_once():
+    read = []
+    catalog = KnowledgeCatalog(source=Shelf(HOURS, RETURNS))
+    index = LexicalIndex(catalog, lambda text: read.append(text) or tokenizer(fold)(text))
+    topics, read[:] = catalog.topics(), []
+    assert [entry.name for entry in topics] == ["opening_hours", "returns"]
+    assert catalog.read("Opening-Hours") is topics[0], "the same entry, not an equal one"
+    assert await index.search("nine", k=1) == ["opening_hours"]
+    assert read == ["nine"], "the question and no topic"
+
+
+async def test_another_set_is_other_topics_and_another_ranking():
+    shelf = Shelf(HOURS, RETURNS)
+    catalog = KnowledgeCatalog(source=shelf, max_chars=50)
+    index = LexicalIndex(catalog, tokenizer(fold))
+    assert await index.search("nine or thirty") == ["opening_hours", "returns"]
+    shelf.holds = (("returns.md", "# Returns\n\nWithin nine days, " + "x" * 99), ("repairs.md", "# Repairs"))
+    assert [(entry.name, len(entry.content)) for entry in catalog.topics()] == [("returns", 50), ("repairs", 9)]
+    assert catalog.read("opening-hours") is None
+    assert await index.search("nine or thirty") == ["returns"] and await index.search("repairs") == ["repairs"]
+    shelf.holds = ()
+    assert catalog.topics() == await index.search("repairs") == []
+
+
+@pytest.mark.parametrize("holds, error", [
+    (OSError("/private/returns.md"), "OSError"), (("returns.md",), "ValueError"),
+    ((("returns.md", None),), "AttributeError"), (None, "TypeError"),
+], ids=["raises", "a name alone", "no text", "no set"])
+async def test_a_source_that_fails_keeps_the_last_good_set(holds, error, caplog):
+    shelf = Shelf(HOURS)
+    catalog = KnowledgeCatalog(source=shelf)
+    index, topics, shelf.holds = LexicalIndex(catalog, tokenizer(fold)), catalog.topics(), holds
+    with caplog.at_level(logging.DEBUG):
+        assert catalog.topics() == topics and catalog.read("opening-hours") is topics[0]
+        assert await index.search("nine") == ["opening_hours"]
+        assert KnowledgeCatalog(source=shelf).topics() == [], "no set was good yet"
+    assert [(line.levelname, line.getMessage()) for line in caplog.records] == [
+        ("WARNING", f"event=doc_catalog_source_failed error={error}")] * 5, "a line for each time it was asked"
+    shelf.holds = (RETURNS,)
+    assert [entry.name for entry in catalog.topics()] == ["returns"]
+
+
+def test_a_catalog_has_a_folder_or_a_source(write):
+    with pytest.raises(ValueError, match="not both"):
+        KnowledgeCatalog(write.folder, source=Shelf(HOURS))
+    with pytest.raises(ValueError, match="docs_dir is empty"):
+        KnowledgeCatalog()
+    with pytest.raises(TypeError, match="source is a callable"):
+        KnowledgeCatalog(source=(HOURS,))
 
 
 # ── a closed set of names ────────────────────────────────────────────────────────────────
@@ -279,7 +347,6 @@ async def test_no_text_of_a_file_reaches_a_log(write, caplog):
         format_topic_list(catalog.topics(), tool_names=())
         KnowledgeCatalog(write.folder / "nowhere")
     assert caplog.records == []
-    assert not hasattr(mod, "log") and not hasattr(mod, "logger")
 
 
 def test_the_module_needs_no_extra():

@@ -51,6 +51,8 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   `event=web_fetch_refused reason=<closed label> host=<host name|->` when a fetch guard refused;
   `event=web_fetch_failed error=<ExceptionType>` when the transport raised. Never a query, a URL,
   a path, a title, a snippet or page text.
+  `event=doc_catalog_source_failed error=<ExceptionType>` when the host's source of topics raised, or gave a
+  set that cannot be read (the last good topics stay).
   `event=documents_unreadable error=<ExceptionType>` when the store could not say what a reader may
   read (the turn goes on without `consult_documents`);
   `event=documents_names_unreadable error=<ExceptionType>` when nobody could say which names an asker may be
@@ -113,6 +115,8 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   `web_fetch_failed`; DEBUG `web_fetch_done`. The host NAME of the page (never its URL) is the one
   value of third-party origin a line carries: it is what an operator needs to see which site
   refused or failed.
+- `cogno_cortex.skills.doc_catalog` — WARNING `doc_catalog_source_failed`: an exception TYPE, never a file's
+  name, a title or text. A catalog of a folder logs nothing.
 - `cogno_cortex.documents.turn` — WARNING `documents_unreadable`, `documents_names_unreadable`.
 - `cogno_cortex.documents.did_you_mean` — WARNING `documents_names_unreadable`,
   `documents_name_search_failed`.
@@ -136,8 +140,7 @@ This library follows the Cogno house rule: **libraries emit, the host configures
 - `cogno_cortex.google` and `cogno_cortex.google.{access,api,calendar,classroom,people,texts}` — nothing.
 - `cogno_cortex`, `cogno_cortex.skills`, `cogno_cortex.skills._web`,
   `cogno_cortex.skills.search_history`, `cogno_cortex.skills.knowledge_search`,
-  `cogno_cortex.skills.doc_catalog`, `cogno_cortex.skills.pdf_docs` and
-  `cogno_cortex.{types,base,registry}` — nothing.
+  `cogno_cortex.skills.pdf_docs` and `cogno_cortex.{types,base,registry}` — nothing.
 
 `pdf_docs` raises what `fpdf2` raises, and the message of its encoding error quotes a character of the
 row it could not draw. A host that catches it logs the exception's type.

@@ -313,6 +313,12 @@ listing = format_topic_list(catalog.topics(), tool_names=turn_tool_names)
 - **The folder is yours, and it is read once.** A folder that does not exist is an empty catalog, with
   no line in the log: check `catalog.topics()` at start-up. An empty setting, `None` or a file is a
   `ValueError`. An edited file is seen at the next start.
+- **Topics that change while the process runs** come from a `source` in the folder's place:
+  `KnowledgeCatalog(source=my_source)`, a callable that answers the files there are now as
+  `(file name, text)`. It is asked on every `topics()` and `read()`: answer the very same object until a file
+  changes, and nothing is parsed or counted again. While it raises, the last good set stays, with a WARNING at
+  each call. Watching the folder, and how much of it is read, is yours. `read` answers `None` for a topic that
+  left after the index found it.
 - **One fold.** `my_fold` is the function your application already compares text with. The same
   callable folds the files and the question.
 - **`format_topic_list` passes the prompt guard; a `DocEntry` does not.** Whoever writes a `title` or a

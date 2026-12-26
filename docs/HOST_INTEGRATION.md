@@ -352,7 +352,49 @@ pdf = render_statement(Statement(name, "März 2026", tuple(rows)), generated_at=
 - **Rendering is synchronous work.** For a long statement call it off the event loop
   (`asyncio.to_thread`).
 
-## 12. What stays yours
+## 12. A company's documents (extra `documents`)
+
+§ 7 searches documents for an owner and a reader that you name. `cogno_cortex.documents` is what names them
+when a company has several personas, several roles and group chats. The contract is in
+[`COMPANY_DOCUMENTS.md`](COMPANY_DOCUMENTS.md).
+
+```python
+from cogno_cortex.documents.team import META_TEAM_DOCUMENTS, TeamDocuments
+from cogno_cortex.documents.turn import documents_for_turn
+from cogno_cortex.documents.view import PersonaDocumentView
+
+# once (READERS, RULES, SETTINGS and WORDING are your ReaderRules, CompanyDocuments, TurnSettings and TeamWording):
+store = PersonaDocumentView(my_store, READERS, max_documents=200)
+
+# per turn, before the tools are composed:
+room = READERS.room_profile(company_id, group) if in_a_group else None      # None: a private conversation
+turn = await documents_for_turn(
+    store, settings=SETTINGS, embedder=embedder, company_id=company_id, persona_id=persona_id,
+    role=role, room=room, seal=my_seal, user_text=raw_turn, tool_names=names)
+sources = [] if turn is None else [turn.source]                             # None: nothing to read, no tool
+
+team = {META_TEAM_DOCUMENTS: TeamDocuments(                                 # metadata of the four team tools
+    store=store, company_id=company_id, role=role, room=room, seal=my_seal, arrangers=frozenset({"OWNER"}),
+    rules=RULES, wording=WORDING, registry=personas, caller_id=user_id)}
+```
+
+1. Build one `ReaderRules` with your roles, the least privileged one and the name of a group chat's profile.
+   Every other piece takes it.
+2. Wrap the store ONCE, where you build it. Callers keep asking by `owner_key(company, persona)` and a bare
+   profile. The team's tools write, so theirs cannot be a read-only handle.
+3. `role` is the role you resolved for the person; `room` is the group chat's profile, or `None` in a private
+   conversation. In a group the room is the reader, whatever the role of who wrote, and the team's tools show,
+   change and delete only what the room reads.
+4. `seal` takes a store and returns one that answers as if the documents no model may read were not in it,
+   and passes everything else on, the writes included. When there are none, write `model_reads_every_document`
+   (`cogno_cortex.documents.readers`): `None` is refused.
+5. Keep `turn.records`: after the turn, `consult_trace` turns them into numbers and `report_consult_usage`
+   hands you what each call spent.
+6. The three team tools that write are declared `mutating`, and the deletion `destructive`. Your confirmation
+   gate holds them.
+7. A panel calls the same `CompanyDocuments` the tools call. Turn its `reason` codes into your own words.
+
+## 13. What stays yours
 
 Concrete skills (the product), shell/http/remote providers, persona selection
 (`cogno-persona`), RBAC, metering, MCP transport. cortex is the framework; you bring

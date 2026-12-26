@@ -39,6 +39,16 @@
   best passage it cut (`BestCut`: the score, its meaning and words halves, and the threshold it missed),
   so a host can record why nothing came back. Numbers only. The answers, the passages and their order
   do not change. `docs/CONSULT_DOCUMENTS.md`.
+- **`cogno_cortex.documents`** (extra `documents`): a company's own documents, and who reads each of them.
+  `readers` holds the host's roles, the owner keys and the labels; `view` is a `DocumentStore` that each
+  persona asks as itself; `company` marks a document for personas, readers and rooms; `turn` puts
+  `consult_documents` on the table of ONE reader, with a ceiling of readings per turn, a record without text
+  and the usage handed to `on_usage`; `team` is four tools to arrange the documents in a conversation;
+  `intake` checks the type, the title and the PDF reader of a new file; `shadow` measures a second path for
+  `knowledge_search`. The host's names, numbers and sentences are arguments, and what would open a document
+  when it is forgotten has no default: the `room` a turn is in, and the `seal` over what no model may read
+  (`model_reads_every_document` says that there is nothing to seal). Contract:
+  `docs/COMPANY_DOCUMENTS.md`; wiring: `docs/HOST_INTEGRATION.md` § 12.
 
 ### Changed (stricter: read this before upgrading)
 

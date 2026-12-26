@@ -9,9 +9,12 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   `logging.getLogger("cogno_cortex").setLevel(logging.INFO)`.
 
 ## Level policy
-- **ERROR** — never emitted. The bus raises `SkillNotFoundError` / `RuntimeError`
-  (no provider); `CortexDispatcher` maps an unknown tool to a recoverable
-  `ToolResult(ok=False)`. The host decides how to surface failures.
+- **ERROR** — two lines only, from the check of a PDF reader before a host uses it:
+  `event=documents_extractor_unverified error=<ExceptionType>` when its self-check failed and
+  `event=documents_extractor_unsafe doors=<socket,raw_socket,open,memory,inherited>` when a door
+  measured open. The package is there and the host is left without its PDF reader. Nothing else is an
+  ERROR: the bus raises `SkillNotFoundError` / `RuntimeError` (no provider); `CortexDispatcher` maps an
+  unknown tool to a recoverable `ToolResult(ok=False)`. The host decides how to surface failures.
 - **WARNING** — recoverable issues only: `event=skill_import_failed file=<file|->
   error=<ExceptionType>` when a skill `.py` fails to import (the loader skips it and continues);
   `event=skill_load_failed skill=<folder|-> error=<ExceptionType>` when a skill's folder could not
@@ -47,7 +50,18 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   `event=web_fetch_refused reason=<closed label> host=<host name|->` when a fetch guard refused;
   `event=web_fetch_failed error=<ExceptionType>` when the transport raised. Never a query, a URL,
   a path, a title, a snippet or page text.
-- **INFO** — none.
+  `event=documents_unreadable error=<ExceptionType>` when the store could not say what a reader may
+  read (the turn goes on without `consult_documents`);
+  `event=documents_rooms_unreadable error=<ExceptionType>` when the groups of a company could not be
+  listed (no document may be kept to a room meanwhile);
+  `event=documents_extractor_absent` when the package that reads PDFs is not installed (the host has no
+  PDF reader);
+  `event=documents_rate_raised configured=<n> minimum=<n>` when a configured rate was too low for the
+  work to end in time.
+- **INFO** — `event=documents_view_refused op=<method> reason=<not_for_persona|shared_document>` when a
+  persona asked for a document that is not its own, or to change the readers of one it shares;
+  `event=documents_personas_expanded documents=<n> labels=<n>` per pass over the documents marked for
+  every persona.
 - **DEBUG** — `event=skill_invoked name=… provider=… status=…` per bus dispatch;
   `event=web_search_done query_sha=<16 hex> results=<count> cached=<0|1>` and
   `event=web_fetch_done host=<host name> chars=<count> cached=<0|1>` per successful web call.
@@ -77,6 +91,14 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   `web_fetch_failed`; DEBUG `web_fetch_done`. The host NAME of the page (never its URL) is the one
   value of third-party origin a line carries: it is what an operator needs to see which site
   refused or failed.
+- `cogno_cortex.documents.turn` — WARNING `documents_unreadable`.
+- `cogno_cortex.documents.view` — INFO `documents_view_refused`.
+- `cogno_cortex.documents.company` — WARNING `documents_rooms_unreadable`; INFO
+  `documents_personas_expanded`.
+- `cogno_cortex.documents.intake` — ERROR `documents_extractor_unverified`, `documents_extractor_unsafe`;
+  WARNING `documents_extractor_absent`, `documents_rate_raised`. Of the documents' lines none carries a
+  company, a persona, a reader, an id, a title or a word of a document.
+- `cogno_cortex.documents` and `cogno_cortex.documents.{readers,team,shadow}` — nothing.
 - `cogno_cortex`, `cogno_cortex.skills`, `cogno_cortex.skills._web`,
   `cogno_cortex.skills.search_history`, `cogno_cortex.skills.knowledge_search`,
   `cogno_cortex.skills.doc_catalog`, `cogno_cortex.skills.pdf_docs` and

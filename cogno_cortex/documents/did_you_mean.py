@@ -1,7 +1,7 @@
 """«I did not find that. Did you mean: A / B?», asked with names the asker may read, and never with others.
 
 A search of a company's documents that finds nothing is often one name away from the answer: a section was
-read and cut, or the person called a document something else. This module offers that name, and reads the
+read and cut, or the person called it something else. This module offers that name, and reads the
 answer to the question. A name says that its document EXISTS, so it is kept as the document is:
 
 * **Only what this asker reads is ever compared.** :func:`readable_names` asks the store as one reader, by the
@@ -10,6 +10,9 @@ answer to the question. A name says that its document EXISTS, so it is kept as t
   may not be told is a name nobody compared.
 * **A rule that is absent or cannot be read names nothing.** No company, no reader, a room that is not one, a
   store that raised, a ``withheld`` that raised: no name at all, never all of them.
+* **Only what the tool opens is offered.** ``consult_documents`` reads one section by its heading. No argument
+  of it opens a title, or a chapter whose text is all in its subsections: whoever picked one would be asked the
+  same question again.
 * **The asker cannot tell why nothing was offered.** An :class:`Offer` says which of four things happened, for
   the host. Three of them have no question, no state and no block: :data:`NOT_ALLOWED` reads like
   :data:`NOTHING_CLOSE` to whoever asked.
@@ -49,10 +52,11 @@ from cogno_engram.textfold import fold
 from cogno_cortex.documents.readers import ReaderRules, owner_key, sealed
 from cogno_cortex.documents.turn import _one_line, _reader
 from cogno_cortex.skills.consult_documents import (CONSULT_DOCUMENTS, MAX_SUGGESTED_SECTIONS, MAX_TITLE_CHARS,
-                                                   OUTCOME_CONTINUED, OUTCOME_HITS, OUTCOME_NOTHING_RELEVANT)
+                                                   OUTCOME_CONTINUED, OUTCOME_HITS, OUTCOME_NOTHING_RELEVANT,
+                                                   _section_passages)
 
-__all__ = ["ASK_MAX_CHARS", "COPY_REMOVED", "MAX_NAMES", "MAX_OFFERED", "MAX_READ_CHARS", "MIN_ASKED_CHARS",
-           "NOTHING_CLOSE", "NOT_ALLOWED", "OFFERED", "SENTENCE_REMOVED", "TOO_VAGUE", "VALID_OFFERS",
+__all__ = ["ASK_MAX_CHARS", "COPY_REMOVED", "MAX_NAMES", "MAX_OFFERED", "MAX_READ_CHARS", "MAX_TRIED",
+           "MIN_ASKED_CHARS", "NOTHING_CLOSE", "NOT_ALLOWED", "OFFERED", "SENTENCE_REMOVED", "TOO_VAGUE", "VALID_OFFERS",
            "AnswerRules", "AnswerWording", "DidYouMeanWording", "NameOption", "NamesFound", "Offer",
            "OfferLife", "ReadableNames", "SearchName", "asker_key", "before_question", "carry_offer",
            "did_you_mean", "every_name_may_be_offered", "executor_block", "offer_for_turn", "offer_record",
@@ -72,6 +76,9 @@ VALID_OFFERS = frozenset({OFFERED, NOTHING_CLOSE, NOT_ALLOWED, TOO_VAGUE})
 MAX_OFFERED = MAX_SUGGESTED_SECTIONS
 #: The most names of one asker that are compared. The ones after are not offered.
 MAX_NAMES = 10_000
+#: The most headings close to what was asked that are tried, one search of the store each, to know whether the
+#: tool opens them.
+MAX_TRIED = 4 * MAX_OFFERED
 #: The letters and digits a query needs before it is compared with anything.
 MIN_ASKED_CHARS = 3
 #: How much of what a person wrote is compared with the names. The rest is not read.
@@ -97,14 +104,16 @@ class ReadableNames:
     """The names ONE asker may be offered: the titles and the section headings of the documents they read.
 
     ``asker`` is :func:`asker_key`'s, and empty means that nobody could say who asks: then there is no name.
-    :func:`readable_names` makes it."""
+    ``opens`` are the headings close to what this person asked that the tool was seen to open: the only names
+    :func:`did_you_mean` compares. A title is never in a question. :func:`readable_names` makes it."""
 
     asker: str = field(default="", repr=False)
     titles: "tuple[str, ...]" = field(default=(), repr=False)
     sections: "tuple[str, ...]" = field(default=(), repr=False)
+    opens: "tuple[str, ...]" = field(default=(), repr=False)
 
     def __post_init__(self) -> None:
-        if not self.asker and (self.titles or self.sections):
+        if not self.asker and (self.titles or self.sections or self.opens):
             raise ValueError("names without an asker are names for everybody")
 
 
@@ -139,7 +148,8 @@ def asker_key(readers: ReaderRules, *, company_id: str, persona_id: str, role: O
 
 async def readable_names(store: Any, *, readers: ReaderRules, company_id: str, persona_id: str,
                          role: Optional[str], room: Optional[str], seal: "Callable[[Any], Any]",
-                         withheld: "Callable[[Any], Any]", tool_names: "Iterable[str]" = ()) -> ReadableNames:
+                         withheld: "Callable[[Any], Any]", tool_names: "Iterable[str]" = (),
+                         asked: str = "", search_name: Optional[SearchName] = None) -> ReadableNames:
     """What THIS asker may be offered, asked of the store now.
 
     * ``company_id``, ``persona_id``, ``role``, ``room`` and ``seal`` are those of
@@ -148,6 +158,10 @@ async def readable_names(store: Any, *, readers: ReaderRules, company_id: str, p
     * ``withheld(document)``: is this a document whose NAME may not be offered? Only ``False`` says no. A host
       that has none passes :func:`every_name_may_be_offered`; ``None`` is a ``TypeError``.
     * ``tool_names`` are the tools of the turn, which no name may be made to call.
+    * ``asked`` and ``search_name``, for a host that looks for a name with :func:`did_you_mean`, are the ones it
+      gives there. The headings close to ``asked`` are tried as the tool reads a section, the closest first and
+      at most :data:`MAX_TRIED`, and those that open are :attr:`ReadableNames.opens`. Blank, the default, tries
+      none, and then no name is found by what the person wrote.
 
     A document of another owner is left out even when the store returns it, and so is a name of more than
     :data:`~cogno_cortex.skills.consult_documents.MAX_TITLE_CHARS` characters or one in which personal data is
@@ -165,12 +179,41 @@ async def readable_names(store: Any, *, readers: ReaderRules, company_id: str, p
         owner, profile = who
         documents = await store.readable_documents(owner, profile=profile)
         guarded = {*(str(n) for n in tool_names if n), CONSULT_DOCUMENTS}
-        titles, sections = _names_of((doc for doc in documents if getattr(doc, "owner_key", None) == owner
-                                      and withheld(doc) is False), guarded)
+        told = [doc for doc in documents if getattr(doc, "owner_key", None) == owner and withheld(doc) is False]
+        titles, sections = _names_of(told, guarded)
+        opens = await _opening(store, owner, profile, sections, asked, search_name, guarded,
+                               {str(getattr(doc, "id", "")) for doc in told})
     except Exception as exc:  # noqa: BLE001 — what cannot be read names nothing, and the turn goes on
         log.warning("event=documents_names_unreadable error=%s", type(exc).__name__)
         return ReadableNames()
-    return ReadableNames(_key(owner, profile), titles, sections)
+    return ReadableNames(_key(owner, profile), titles, sections, opens)
+
+
+async def _opening(store: Any, owner: str, profile: str, sections: "tuple[str, ...]", asked: Any,
+                   search_name: Optional[SearchName], guarded: "set[str]", told: "set[str]") -> "tuple[str, ...]":
+    """The headings close to ``asked`` that the tool opens, in a document whose names may be told.
+
+    Headings that fit alike are tried all, or until more of them opened than one question has: either way
+    :func:`did_you_mean` decides over them as it would over the whole list. Alike and too many to try, they
+    are none."""
+    query = _asked(asked)
+    if not query:
+        return ()
+    opens: "list[str]" = []
+    tried = 0
+    for _, alike in groupby(_search(query, sections, search_name, _line(asked))[1], key=lambda one: one[0]):
+        found: "list[str]" = []
+        for _, name in alike:
+            if tried == MAX_TRIED:
+                return tuple(opens)
+            tried += 1
+            passages, _ = await _section_passages(store, owner, profile, name, guarded)
+            if any(str(getattr(passage, "document_id", "")) in told for passage in passages):
+                found.append(name)
+                if len(opens) + len(found) > MAX_OFFERED:
+                    return (*opens, *found)
+        opens += found
+    return tuple(opens)
 
 
 def _names_of(documents: "Iterable[Any]",
@@ -306,21 +349,27 @@ class Offer:
             raise ValueError("an offer that was made has an asker and one to MAX_OFFERED names; no other has")
 
 
+def _asked(asked: Any) -> str:
+    """What is compared of what a person wrote, or ``""`` when it is too short to name anything."""
+    query = _line(asked)[:MAX_READ_CHARS]
+    return query if sum(map(str.isalnum, query)) >= MIN_ASKED_CHARS else ""
+
+
 def did_you_mean(asked: str, names: ReadableNames, *, search_name: Optional[SearchName] = None,
                  said: str = "") -> Offer:
-    """The names of ``names`` that are close to ``asked``, or which of the three reasons there is none.
+    """The names of ``names.opens`` that are close to ``asked``, or which of the three reasons there is none.
+    With no name that opens nothing is close, however close a title or a heading is.
 
     ``search_name`` and ``said``, what the person wrote, as in the module docstring. The closest names go
     first and names of one score go together: when the closest alone are more than :data:`MAX_OFFERED`, the
     query is :data:`TOO_VAGUE`, because three of ten that fit alike would be three picked by nobody. Before
     any of it, so is a query of fewer than :data:`MIN_ASKED_CHARS` letters and digits, whoever asks."""
-    query = _line(asked)[:MAX_READ_CHARS]
-    if sum(map(str.isalnum, query)) < MIN_ASKED_CHARS:
+    query = _asked(asked)
+    if not query:
         return Offer(TOO_VAGUE)
-    listed = tuple(dict.fromkeys((*names.titles, *names.sections)))
-    if not listed:
+    if not names.titles and not names.sections:
         return Offer(NOT_ALLOWED)
-    ranked = _search(query, listed, search_name, _line(said))[1]
+    ranked = _search(query, names.opens, search_name, _line(said))[1] if names.opens else []
     taken: "list[str]" = []
     for _, alike in groupby(ranked, key=lambda one: one[0]):
         tie = [name for _, name in alike]
@@ -345,11 +394,13 @@ def offer_for_turn(ctx: Any, names: ReadableNames, *, records: Any, executions: 
     proposal waits for a yes, when an earlier attempt of the turn wrote something, or when the conversation is
     led by the persona (``JUDGE_CONVERSATIONAL``): a second question there takes the place of the first.
     ``reply_taken`` is the host's: was the reply already written by somebody else? Only ``False`` says no.
+    Nor does it ask when a section was read by its title (``ConsultRecord.section_requested``): that reading
+    came after a question, and a second one would be the same.
 
     First come the sections the reading itself cut (``ConsultRecord.suggested_sections``), in its order, those
     this asker may be told. Without one, and when every reading did say «nothing relevant»,
-    :func:`did_you_mean` looks for ``asked``, the person's own words; blank, the default, looks for
-    nothing."""
+    :func:`did_you_mean` looks for ``asked``, the person's own words, among the names :func:`readable_names`
+    found with them; blank, the default, looks for nothing."""
     meta = getattr(ctx, "metadata", None)
     if (reply_taken is not False or not isinstance(meta, Mapping) or meta.get(mk.PRIOR_ATTEMPT_COMMITTED)
             or meta.get(mk.JUDGE_CONVERSATIONAL)
@@ -358,6 +409,8 @@ def offer_for_turn(ctx: Any, names: ReadableNames, *, records: Any, executions: 
     if not isinstance(executions, (list, tuple)) or not isinstance(records, (list, tuple)) or not records:
         return None
     if any(getattr(run, "tool", None) != CONSULT_DOCUMENTS for run in executions):
+        return None
+    if any(getattr(record, "section_requested", False) is not False for record in records):
         return None
     ended = [getattr(record, "outcome", None) for record in records
              if getattr(record, "turn_cap_reached", False) is not True]

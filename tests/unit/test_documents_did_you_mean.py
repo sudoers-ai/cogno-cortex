@@ -16,8 +16,8 @@ from cogno_anima.security.prompt_guard import parses_as_tool_call
 
 from cogno_cortex.documents import did_you_mean as mod
 from cogno_cortex.documents.did_you_mean import (
-    ASK_MAX_CHARS, COPY_REMOVED, MAX_NAMES, MAX_OFFERED, MAX_READ_CHARS, NOT_ALLOWED, NOTHING_CLOSE, OFFERED,
-    SENTENCE_REMOVED, TOO_VAGUE, AnswerRules, AnswerWording, DidYouMeanWording, Offer, OfferLife, ReadableNames,
+    ASK_MAX_CHARS, COPY_REMOVED, MAX_NAMES, MAX_OFFERED, MAX_READ_CHARS, MAX_TRIED, NOT_ALLOWED, NOTHING_CLOSE,
+    OFFERED, SENTENCE_REMOVED, TOO_VAGUE, AnswerRules, AnswerWording, DidYouMeanWording, Offer, OfferLife, ReadableNames,
     asker_key, before_question, carry_offer, did_you_mean, every_name_may_be_offered as TELL_ALL, executor_block,
     offer_for_turn, offer_record, offer_trace, pending_ask, pending_offer, picked, question_text, readable_names,
     shared_words, stamp_pending_ask, with_question)
@@ -33,7 +33,10 @@ ES = DidYouMeanWording("Nada sobre {what}. ¿Quisiste decir: {options}?", "eso")
 ANSWERS = AnswerWording(pending="which section they meant: {options}", offered="They were asked about {options}.",
                         picked="They picked «{pick}»: read section={pick}", open="Ask which one, or go on.")
 LIFE = OfferLife(turns=2, seconds=60)
-NAMES = ReadableNames("asker", ("Rope care", "Shoe rental"), ("Night climbing", "Harness checks", "Rope storage"))
+SETTINGS = TurnSettings(readers=RULES, embed_model=MODEL_A, hybrid_floor=0.9, lexical_floor=0.9,
+                        lexical_evidence_floor=0.0, max_consults=9, suggest_sections=True)
+_HEADINGS = ("Night climbing", "Harness checks", "Rope storage")
+NAMES = ReadableNames("asker", ("Rope care", "Shoe rental"), _HEADINGS, ("Rope care", "Shoe rental", *_HEADINGS))
 
 
 async def shelf(*documents):
@@ -88,13 +91,16 @@ async def test_the_names_are_of_what_this_asker_reads(who, titles, caplog):
 @pytest.mark.parametrize("who,titles", ASKERS)
 async def test_no_question_names_what_the_asker_does_not_read(who, titles):
     """Asked for by its exact name, by its words or by the word all of them share, by either road."""
-    names = await ask_shelf(await shelf(*SHELF), **who)
-    told = titles | {h for _, title, headings, _ in SHELF if title in titles for h in headings}
+    view = await shelf(*SHELF)
+    names = await ask_shelf(view, **who)
+    told = {h for _, title, headings, _ in SHELF if title in titles for h in headings}
     everything = [name for _, title, headings, _ in SHELF for name in (title, *headings)]
     offered = set()
     for asked in (*everything, "ropes", "the rope rules of the manual"):
         for rule in (shared_words, None):
-            offered |= set(did_you_mean(asked, names, search_name=rule).names)
+            close = await ask_shelf(view, asked=asked, search_name=rule, **who)
+            assert (close.titles, close.sections) == (names.titles, names.sections)
+            offered |= set(did_you_mean(asked, close, search_name=rule).names)
     cut = [Bag(outcome="nothing_relevant", suggested_sections=(name,)) for name in everything]
     offer = offer_for_turn(Bag(metadata={}), names, records=cut, executions=[], reply_taken=False)
     assert offered == told and set(offer.names) <= told and bool(offer.names) == bool(told)
@@ -104,11 +110,96 @@ async def test_a_name_the_host_keeps_back_is_never_compared():
     view = await shelf((GYM, "Exam answers", ("Rope quiz", "Knot quiz"), ["STAFF@GUIDE"]),
                        (GYM, "Rope care", ("Rope drying", "Knots"), ["STAFF@GUIDE"]))
     seen = []
-    names = await ask_shelf(view, withheld=lambda doc: seen.append(doc.owner_key) or doc.title.startswith("Exam"))
+    asked = "rope quiz exam answers"
+    names = await ask_shelf(view, withheld=lambda doc: seen.append(doc.owner_key) or doc.title.startswith("Exam"),
+                            asked=asked, search_name=shared_words)
     assert (names.titles, names.sections) == (("Rope care",), ("Rope drying", "Knots"))
     assert set(seen) == {owner_key(GYM, "GUIDE")}
-    offer = did_you_mean("rope quiz exam answers", names, search_name=shared_words)
-    assert set(offer.names) == {"Rope care", "Rope drying"}
+    assert did_you_mean(asked, names, search_name=shared_words).names == ("Rope drying",)
+
+
+async def handbook(st=None):
+    """Two chapters with their text in subsections, two sections with a text of their own."""
+    st = st or store()
+    trails = (("Ropes chapter", "Storage"), ("Ropes chapter", "Drying"), ("Ropes to buy",), ("Shoes",))
+    await publish(st, company_owner_key(GYM), title="Ropes handbook", profiles=["STAFF@GUIDE"], model=MODEL_A,
+                  chunks=[(f"about {i}", trail, None, axis(i)) for i, trail in enumerate(trails)])
+    return PersonaDocumentView(st, RULES, max_documents=50)
+
+
+@pytest.mark.parametrize("asked,rule,sections", [
+    ("ropes rules", shared_words, ("Ropes to buy",)), ("Ropes chapter", shared_words, ("Ropes to buy",)),
+    ("the handbook", shared_words, ()), ("Ropes handbook", None, ()), ("Ropes chapter", None, ()), ("Shoes", None, ("Shoes",)),
+], ids=["a word", "a chapter", "a title", "the equal title", "the equal chapter", "an equal section"])
+async def test_only_a_name_the_tool_opens_is_offered(asked, rule, sections):
+    view = await handbook()
+    who = dict(company_id=GYM, persona_id="GUIDE", role="STAFF", room=None, seal=OPEN)
+    names = await ask_shelf(view, asked=asked, search_name=rule)
+    assert names.titles == ("Ropes handbook",) and names.sections == ("Ropes chapter", "Ropes to buy", "Shoes")
+    offer = did_you_mean(asked, names, search_name=rule)
+    assert offer.names == sections and offer.outcome == (OFFERED if sections else NOTHING_CLOSE)
+    made = await documents_for_turn(view, settings=SETTINGS, embedder=KeyedEmbedder(), **who)
+    for name in offer.names:
+        await made.source.execute(CONSULT_DOCUMENTS, {"query": name, "section": name})
+        assert made.records[-1].outcome == "hits"
+    for name in {*names.titles, *names.sections} - {"Ropes to buy", "Shoes"}:
+        await made.source.execute(CONSULT_DOCUMENTS, {"query": name, "section": name})
+        assert made.records[-1].outcome == "nothing_relevant"
+
+
+class Tried:
+    """A store of one document with these headings; it counts the searches, and opens the headings it is told to."""
+
+    def __init__(self, headings, opens):
+        self.doc = Bag(owner_key=owner_key(GYM, "GUIDE"), id="d", title="Log", sections=tuple(headings))
+        self.opens, self.tried = set(opens), []
+
+    async def readable_documents(self, owner, *, profile):
+        return [self.doc]
+
+    async def search(self, owner, *, profile, text, vector, embed_model, limit):
+        self.tried.append(text)
+        hit = Bag(id=text, document_id="d", title="Log", heading_path=("Log", text))
+        return Bag(hits=[hit] if text in self.opens else [], degradations=())
+
+
+@pytest.mark.parametrize("opens,tried,outcome,offered", [
+    ("abcdefghijkl", 4, TOO_VAGUE, ""), ("jkl", 12, OFFERED, "jkl"), ("a", 12, OFFERED, "a"), ("", 12, NOTHING_CLOSE, ""),
+], ids=["all open", "three open", "one opens", "none opens"])
+async def test_names_that_fit_alike_are_tried_until_it_is_known(opens, tried, outcome, offered):
+    st = Tried([f"Topo {x}" for x in "abcdefghijkl"], [f"Topo {x}" for x in opens])
+    names = await ask_shelf(st, asked="topo", search_name=shared_words)
+    assert len(st.tried) == tried <= MAX_TRIED
+    assert did_you_mean("topo", names, search_name=shared_words) == Offer(
+        outcome, tuple(f"Topo {x}" for x in offered), names.asker if offered else "")
+
+
+async def test_no_more_headings_are_tried_than_a_reading_may_cost():
+    st = Tried([f"Topo {i}" for i in range(MAX_TRIED + 1)], ["Topo 0"])
+    assert (await ask_shelf(st, asked="topo", search_name=shared_words)).opens == () and len(st.tried) == MAX_TRIED
+    best = Tried(["Topo wall", *(f"Topo {i}" for i in range(40))], ["Topo wall", "Topo 1"])
+    assert (await ask_shelf(best, asked="topo wall", search_name=shared_words)).opens == ("Topo wall",)
+    assert len(best.tried) == MAX_TRIED
+    for asked in ("", "  ", "to", "wall climbing", None):
+        quiet = Tried(["Topo"], ["Topo"])
+        assert (await ask_shelf(quiet, asked=asked, search_name=shared_words)).opens == () and quiet.tried == []
+
+
+async def test_a_heading_that_only_a_withheld_document_opens_is_not_offered():
+    st = store()
+    view = await handbook(st)
+    await publish(st, company_owner_key(GYM), title="Exam answers", profiles=["STAFF@GUIDE"], model=MODEL_A,
+                  chunks=[("x", ("Ropes chapter",), None, axis(1)), ("y", ("Knots",), None, axis(2))])
+    for hide, opens in (("Exam answers", ()), ("Nothing", ("Ropes chapter",))):
+        names = await ask_shelf(view, withheld=lambda doc, hide=hide: doc.title == hide, asked="Ropes chapter")
+        assert names.opens == opens
+
+
+async def test_a_store_that_cannot_be_searched_offers_no_name(caplog):
+    st = Tried(["Topo"], ["Topo"])
+    st.search = boom
+    assert await ask_shelf(st, asked="Topo") == ReadableNames()
+    assert caplog.messages == ["event=documents_names_unreadable error=KeyError"]
 
 
 @pytest.mark.parametrize("answer", [True, None, 0, "", "false", []], ids=repr)
@@ -225,10 +316,11 @@ def test_nothing_with_a_name_in_it_prints_one():
 
 @pytest.mark.parametrize("make", [
     lambda: ReadableNames("", ("Rope care",)), lambda: ReadableNames(sections=("Rope care",)),
+    lambda: ReadableNames(opens=("Rope care",)),
     lambda: Offer("maybe"), lambda: Offer(OFFERED), lambda: Offer(OFFERED, ("Rope care",)),
     lambda: Offer(NOT_ALLOWED, ("Rope care",), "a"), lambda: Offer(NOTHING_CLOSE, ("Rope care",)),
     lambda: Offer(OFFERED, (), "a"), lambda: Offer(TOO_VAGUE, (), "a"), lambda: Offer(OFFERED, tuple("abcd"), "a"),
-], ids=["titles", "sections", "outcome", "empty", "no asker", "refused with names", "names of nobody", "no names",
+], ids=["titles", "sections", "opens", "outcome", "empty", "no asker", "refused with names", "names of nobody", "no names",
         "refused with an asker", "too many"])
 def test_what_would_tell_the_wrong_thing_does_not_build(make):
     with pytest.raises(ValueError) as refused:
@@ -294,7 +386,7 @@ def ruled(*options, outcome="ask", chosen=None):
         options=[Bag(id=id_, score=score) for id_, score in options])
 
 
-SHELF_OF_TEN = ReadableNames("asker", tuple(f"Topo {letter}" for letter in "abcdefghij"))
+SHELF_OF_TEN = ReadableNames("asker", (), ("Topo",), tuple(f"Topo {letter}" for letter in "abcdefghij"))
 
 
 @pytest.mark.parametrize("scores,outcome,names", [
@@ -334,7 +426,7 @@ def test_the_rule_is_called_as_every_search_of_a_name_is(caplog):
         heard.append((query, entries, said))
         raise ValueError(f"no idea about {query}")
 
-    twice = ReadableNames("asker", ("Rope care",), ("Rope care", "Knots"))
+    twice = ReadableNames("asker", (), ("Knots",), ("Rope care", "Knots"))
     long = "Knots " + "k" * (MAX_READ_CHARS + 50)
     assert did_you_mean(" Knots ", twice, search_name=rule, said="the\nknots") == Offer(OFFERED, ("Knots",), "asker")
     assert did_you_mean(long, twice, search_name=rule, said=long).outcome == NOTHING_CLOSE
@@ -369,6 +461,9 @@ def test_a_reading_that_found_nothing_offers_the_sections_it_cut():
     {"meta": {mk.PRIOR_ATTEMPT_COMMITTED: True}}, {"meta": {mk.JUDGE_CONVERSATIONAL: True}}, {"meta": "x"},
     {"executions": [RUN, Bag(tool="rent_shoes")]}, {"executions": [Bag()]}, {"executions": None},
     {"records": []}, {"records": None}, {"records": "x"},
+    {"records": [Bag(outcome="nothing_relevant", section_requested=True)]},
+    {"records": [NEGATIVE, Bag(outcome="nothing_relevant", section_requested=True)]},
+    {"records": [NEGATIVE, Bag(outcome="nothing_relevant", section_requested=None)]},
     {"records": [NEGATIVE, Bag(outcome="hits")]}, {"records": [Bag(outcome="continued"), NEGATIVE]},
 ], ids=lambda change: "+".join(change) if isinstance(change, dict) else None)
 def test_a_turn_that_did_anything_else_asks_nothing(change):
@@ -398,15 +493,28 @@ def test_a_reading_that_failed_is_no_absence_and_looks_for_no_name(ended):
         assert turn(records=records, asked="shoe hire", search_name=shared_words) == Offer(NOTHING_CLOSE)
 
 
+async def test_a_title_that_was_offered_is_not_asked_about_again():
+    """Turn after turn, whoever answers with the name of the document is not asked the same question for ever."""
+    view = await shelf((GYM, "Belay manual", ("Knots", "Harness fit"), ["STAFF@GUIDE"]))
+    who, asked = dict(company_id=GYM, persona_id="GUIDE", role="STAFF", room=None, seal=OPEN), []
+    for text, arguments in (("where is the belay guide?", {"query": "belay guide"}),
+                            ("the belay manual", {"query": "Belay manual", "section": "Belay manual"}),
+                            ("the belay manual", {"query": "belay manual"}), ("yes, knots", {"query": "x", "section": "Rope"})):
+        made = await documents_for_turn(view, settings=SETTINGS, embedder=KeyedEmbedder(), user_text=text, **who)
+        await made.source.execute(CONSULT_DOCUMENTS, arguments)
+        names = await ask_shelf(view, asked=text, search_name=shared_words)
+        asked.append(question_text(turn(names, records=made.records, asked=text, search_name=shared_words), EN))
+        assert made.records[-1].outcome == "nothing_relevant"
+    assert asked == [""] * 4
+
+
 async def test_from_the_reading_to_the_section_that_was_picked():
     """The real store, the real tool: nothing found, the question, the answer, and the section read."""
     view = await shelf((GYM, "Belay manual", ("Rope storage", "Harness fit"), ["STAFF@GUIDE"]))
     who = dict(company_id=GYM, persona_id="GUIDE", role="STAFF", room=None, seal=OPEN)
-    settings = TurnSettings(readers=RULES, embed_model=MODEL_A, hybrid_floor=0.9, lexical_floor=0.9,
-                            lexical_evidence_floor=0.0, max_consults=2, suggest_sections=True)
 
     async def one_turn(text, **arguments):
-        made = await documents_for_turn(view, settings=settings, embedder=KeyedEmbedder(), user_text=text, **who)
+        made = await documents_for_turn(view, settings=SETTINGS, embedder=KeyedEmbedder(), user_text=text, **who)
         return made, str((await made.source.execute(CONSULT_DOCUMENTS, arguments)).output)
 
     made, _ = await one_turn("where are the ropes kept?", query="rope room")
@@ -729,7 +837,7 @@ def steps(call) -> int:
 
 
 def shelf_of(n):
-    return ReadableNames("asker", tuple(f"rope part {i}" for i in range(n // 2)), tuple(f"wall {i}" for i in range(n // 2)))
+    return ReadableNames("asker", ("Log",), (), tuple(f"{'rope part' if i % 2 else 'wall'} {i}" for i in range(n)))
 
 
 def outline_of(n):

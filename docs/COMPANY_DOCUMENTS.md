@@ -71,8 +71,8 @@ spent embedding to the host.
 
 ### «Did you mean: A / B?»
 
-A search that found nothing is often one name away from the answer. `did_you_mean` offers that name, a title
-or a section heading, and reads the answer. The name of a document says that it exists, so:
+A search that found nothing is often one name away from the answer. `did_you_mean` offers that name, the
+heading of a section, and reads the answer. The name of a document says that it exists, so:
 
 - `readable_names` asks the store as ONE asker, with the arguments of `documents_for_turn`: the company, the
   persona, the role, the `room`, the `seal`. It is the only source of names. A rule that is absent or cannot
@@ -83,8 +83,16 @@ or a section heading, and reads the answer. The name of a document says that it 
   The last three have the same empty question, no state and no block, so whoever asked cannot tell «you may
   not know» from «nothing is close».
 
-`offer_for_turn` decides for one turn: the sections the reading itself cut come first, and then the names
-close to what the person wrote. Closeness is a `search_name(query, [(id, label), …], said="")` of the host.
+`offer_for_turn` decides for one turn: the sections the reading itself cut come first, and then the headings
+close to what the person wrote (`asked`, blank by default). A turn that read a section by its title asks
+nothing: that reading was already the answer to a question.
+
+Only what the tool opens is offered. No argument of `consult_documents` opens a title, or a chapter whose text
+is all in its subsections, and whoever picked one would be asked the same again. So a host that uses `asked`
+gives it, and the same `search_name`, to `readable_names` too: the headings close to it are tried the way the
+tool reads a section, at most `MAX_TRIED` searches of the store, and the ones that open are the names compared.
+
+Closeness is a `search_name(query, [(id, label), …], said="")` of the host.
 Without one, only an equal name counts; `shared_words`, whole words after one fold of accents and case, is
 passed by name. At most `MAX_OFFERED` names are offered, and names that fit alike go together or not at all: a
 query that fits more is `too_vague`. Twice as many names, or a query twice as long, are twice the work.

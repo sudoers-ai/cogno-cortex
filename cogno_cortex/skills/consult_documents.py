@@ -940,6 +940,23 @@ def _section_title(hit: Any) -> str:
     return trail[-1] if trail else ""
 
 
+async def _section_passages(store: Any, owner_key: str, profile: str, wanted: str,
+                            names: "set[str]") -> "tuple[list[Any], tuple[str, ...]]":
+    """``(the passages of the section whose title is wanted, the marks of the search)``: what
+    ``section`` reads (:meth:`ConsultDocumentsTool._read_section`), and so what says whether a
+    title can be read at all before anybody is offered it."""
+    result = await store.search(owner_key, profile=profile, text=wanted, vector=None,
+                                embed_model=None, limit=MAX_LIMIT)
+    seen: set[str] = set()
+    mine: list[Any] = []
+    for hit in result.hits:
+        leaf = _section_title(hit)
+        if leaf and str(hit.id) not in seen and _same(_label(leaf, names), wanted):
+            seen.add(str(hit.id))
+            mine.append(hit)
+    return mine, tuple(sorted(set(result.degradations or ())))
+
+
 def _suggested_sections(fused: "Sequence[_Fused]", texts: "Sequence[str]",
                         names: "set[str]") -> "tuple[str, ...]":
     """VQD-2(b) — the section titles a *nothing relevant* reading may offer (module docstring):
@@ -1917,22 +1934,13 @@ class ConsultDocumentsTool(BaseTool):
                              section_requested=True)
         usage = {"embedding_tokens": 0, "embedding_calls": 0}
         try:
-            result = await access.store.search(access.owner_key, profile=access.profile,
-                                               text=wanted, vector=None, embed_model=None,
-                                               limit=MAX_LIMIT)
+            mine, marks = await _section_passages(access.store, access.owner_key, access.profile,
+                                                  wanted, names)
         except Exception as exc:  # noqa: BLE001 — a broken store is not "nothing written"
             logger.warning("event=consult_documents_search_failed error=%s", type(exc).__name__)
             self._record(access, replace(base, outcome=OUTCOME_SEARCH_FAILED))
             return _error("The document search failed — do not treat this as 'the documents "
                           "do not say'.", f"search_failed: {type(exc).__name__}")
-        marks = tuple(sorted(set(result.degradations or ())))
-        seen: set[str] = set()
-        mine: list[Any] = []
-        for hit in result.hits:
-            leaf = _section_title(hit)
-            if leaf and str(hit.id) not in seen and _same(_label(leaf, names), wanted):
-                seen.add(str(hit.id))
-                mine.append(hit)
         evidence = ["section", f"hits={len(mine)}"] + [f"degraded={m}" for m in marks]
         if not mine:
             self._record(access, replace(base, degradations=marks))

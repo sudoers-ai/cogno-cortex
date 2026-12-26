@@ -9,6 +9,7 @@ import re
 import sys
 import time
 from dataclasses import FrozenInstanceError, replace
+from pathlib import Path
 from types import SimpleNamespace as Bag
 
 import pytest
@@ -29,7 +30,7 @@ from cogno_cortex.dispatcher import build_dispatcher
 from cogno_cortex.skills.consult_documents import (CONSULT_DOCUMENTS, MAX_TITLE_CHARS, META_DOCUMENTS_ACCESS,
                                                    consult_documents_manifest)
 from tests.unit.company_documents_support import CAVE, GYM, RIVAL, RULES, WALL
-from tests.unit.documents_support import MODEL_A, KeyedEmbedder, SpyStore, axis, publish, store
+from tests.unit.documents_support import MODEL_A, MODEL_B, KeyedEmbedder, SpyStore, axis, publish, store
 
 EN = DidYouMeanWording("I found nothing on {what}. Did you mean: {options}?", "that")
 ES = DidYouMeanWording("Nada sobre {what}. ¿Quisiste decir: {options}?", "eso")
@@ -693,6 +694,32 @@ async def test_sections_are_suggested_only_by_a_rule_that_was_given(change):
         with pytest.raises(TypeError, match="suggest_sections needs withheld; every_name_may_be_offered"):
             await documents_for_turn(spy, settings=SETTINGS, **forgot, **who)
     assert spy.searches == []
+
+
+def test_the_contract_says_that_the_rule_is_required_and_what_it_does_not_cover():
+    contract = (Path(__file__).parents[2] / "docs" / "COMPANY_DOCUMENTS.md").read_text(encoding="utf-8")
+    for text in (contract, documents_for_turn.__doc__ or ""):
+        assert "REQUIRED" in text and "ANOTHER embedder" in text and "is optional" not in text
+
+
+async def test_a_document_kept_back_that_another_embedder_indexed_moves_the_offer_and_is_not_in_it():
+    """The limit the contract states: with it every search is by words, and without it by meaning too."""
+    care = (GYM, "Care", ("Rope drying", "Rope parking rules", "Rope shop", "Rope washing"), ["STAFF@GUIDE"])
+    st = (await shelf(care))._inner
+    offers = []
+    for exam in (False, True):
+        if exam:
+            await publish(st, company_owner_key(GYM), title="Exam parking", profiles=["STAFF@GUIDE"], model=MODEL_B,
+                          chunks=[(f"about {i}", (f"Rope parking {i}",), None, axis(1)) for i in range(4)])
+        view = PersonaDocumentView(st, RULES, max_documents=50)
+        made = await documents_for_turn(view, settings=SETTINGS, user_text=ASKED, company_id=GYM, persona_id="GUIDE",
+                                        embedder=KeyedEmbedder({ASKED: [0.7, 0, 0.1, 0.7, 0, 0, 0, 0]}), role="STAFF",
+                                        room=None, seal=OPEN, withheld=_exam)
+        await made.source.execute(CONSULT_DOCUMENTS, {"query": ASKED})
+        [record] = made.records
+        assert record.outcome == "nothing_relevant" and record.lexical is exam
+        offers.append(record.suggested_sections)
+    assert offers[0] != offers[1] and set(offers[0]) | set(offers[1]) <= set(care[2])
 
 
 async def test_a_turn_that_suggests_nothing_needs_no_rule_and_does_not_ask_one():

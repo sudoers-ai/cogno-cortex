@@ -344,7 +344,9 @@ with the question («the rents?» over «11. Evolution of the Rents»). With `su
   that is not in it is passed over before every cut: a search it filled is asked again, four times
   as wide each time, with the same words and vector and no new embedding, and only then come the
   best `limit` passages and the three titles. The record is the one of a store without that
-  document. `documents_for_turn(withheld=…)` fills it. `None` records any title, as before.
+  document, unless that document was indexed by another embedder: then every search is by words alone.
+  `documents_for_turn(withheld=…)` fills it, and requires the rule with `suggest_sections`. `None` records any
+  title, as before.
 * **The payload is the negative of always.** The executor is not shown the titles: a neighbouring
   section is a question for the CONTACT, never an answer. Asking it — the words, the language,
   when not to — is the host's.

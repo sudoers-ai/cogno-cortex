@@ -115,11 +115,14 @@ async def documents_for_turn(store: Any, *, settings: TurnSettings, embedder: An
       (:func:`~cogno_cortex.documents.readers.sealed`). ``None`` is a ``TypeError``: a host that has no such
       document says so with :func:`~cogno_cortex.documents.readers.model_reads_every_document`.
     * ``withheld(document)`` is the rule of :func:`~cogno_cortex.documents.did_you_mean.readable_names`: may its
-      NAME not be offered? Only ``False`` says no. With it, and with ``suggest_sections``, a document kept back
-      and a heading nobody may be told (personal data, a character nobody sees, the second document of one
-      title) take no place among the sections a reading that found nothing records, so what is recorded is the
-      same with that document and without it. ``None``, the default, records any section, and then how few are
-      left says that something was kept back.
+      NAME not be offered? Only ``False`` says no. It is REQUIRED with ``suggest_sections`` (a ``TypeError``
+      without it), because how few sections are left would say that something was kept back; a host that keeps
+      none passes ``every_name_may_be_offered``. A document kept back and a heading nobody may be told (personal
+      data, a character nobody sees, the second document of one title) take no place among the sections a
+      reading that found nothing records, so what is recorded is the same with that document and without it.
+      One limit: a document indexed by ANOTHER embedder makes the store search by words alone, whoever may be
+      told its name, so one that is kept back can still change which sections are recorded, though never add
+      its own. Index every document with ``embed_model``. Without ``suggest_sections`` the rule is not called.
     * ``build`` makes the dispatcher from the manifests. A host that puts its own gate around every skill
       passes its own; the tool only reads.
     * ``on_unreadable`` hears that the store did not answer. The log line carries the class of the error."""

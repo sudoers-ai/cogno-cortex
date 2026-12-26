@@ -80,9 +80,13 @@ heading of a section, and reads the answer. The name of a document says that it 
   turns the line round), is no name.
 - `withheld(document)` is the host's: is this a document whose name may not be offered? Only `False` says no,
   and it has no default. A host that has none passes `every_name_may_be_offered`. Give the same rule to
-  `documents_for_turn(withheld=…)`. There it is optional, and without it a document that is kept back still
-  takes one of the three places of a reading that found nothing: fewer sections are offered, which says that
-  something is there. With it the offer is the same with that document and without it.
+  `documents_for_turn(withheld=…)`. With `suggest_sections=True` it is REQUIRED there too, and a call without
+  it is a `TypeError`: a document that is kept back would take one of the three places of a reading that found
+  nothing, and fewer sections offered would say that something is there. With it the offer is the same with that
+  document and without it, and the same goes for a heading with personal data or a character nobody sees.
+- One limit. When a document this asker reads was indexed by ANOTHER embedder than `embed_model`, the store
+  searches by words alone. So a document that is kept back and was indexed by another embedder still changes
+  which sections are offered. Its own are never among them. Index every document again when the embedder changes.
 - `Offer.outcome` is `offered`, `nothing_close`, `not_allowed` or `too_vague`. It is for the host to count.
   The last three have the same empty question, no state and no block, so whoever asked cannot tell «you may
   not know» from «nothing is close».
@@ -106,9 +110,11 @@ The sentences are tables the host fills, `DidYouMeanWording` for the person and 
 reply. For the next message keep `offer_record` with the conversation; `pending_offer` gives it back to the same
 asker, inside `OfferLife`, and only while every name in it is still one of the names `readable_names` gives them
 now: a document closed, kept back or deleted since the question reaches no prompt. `picked` says in code which
-name was chosen, if one was; a place in the list («the second one») counts in a message of at most
-`MAX_PLACE_WORDS` words, because a number in a sentence counts something else. The executor reads a chosen
-section by its title, as this reader, and the store decides again.
+name was chosen, if one was. A place in the list counts when it is all the message says, in at most
+`MAX_PLACE_WORDS` words: a number or an ordinal, with a yes, an article, the word for an option or a please, in
+English, Portuguese or Spanish («2», «option 2», «the 2nd», «a segunda», «la segunda»). In «2 kids», «2 pm ok» or
+«às 2» the number counts something else, and nothing is chosen. The executor reads a chosen section by its title,
+as this reader, and the store decides again.
 
 A host that says nothing more gets the narrow side of each choice: no `asked`, so only the sections the reading
 cut; no `search_name`, so only an equal name; a record with no asker, or of another, is dropped; an offer ends.
@@ -147,7 +153,7 @@ measured on your data.
 | `ReaderRules(keyed_rooms=True)` | A room that presents its own key. Only for a store behind the view. |
 | `PersonaDocumentView(pass_other_keys=True)` | A key of another shape, handed to the store as it came. |
 | `withheld=every_name_may_be_offered` | A question may have the name of every document its asker reads. |
-| `documents_for_turn(…, suggest_sections=True)` with no `withheld` | A document kept back changes how many sections are offered. |
+| `DocumentsAccess(suggest_sections=True)` with no `suggestible`, for a host that builds the access itself | A document kept back changes how many sections are offered. `documents_for_turn` never builds one. |
 | `seal=model_reads_every_document` | Every document its reader may read reaches the model. |
 | `KnowledgeShadow(answers=True)` | The text of the second path as the answer. |
 

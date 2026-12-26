@@ -29,7 +29,7 @@ the least privileged role somebody else's documents.
 | --- | --- |
 | `readers` | `ReaderRules`, the owner keys, the labels, the room keys, the seal. |
 | `view` | `PersonaDocumentView`: a `DocumentStore` that a caller asks as one persona. |
-| `company` | `CompanyDocuments`: mark a document for personas, readers, rooms and targets. |
+| `company` | `CompanyDocuments`: mark a document for personas, readers, rooms and targets, and say who reads it. |
 | `turn` | `documents_for_turn`: the tool of one turn, its ceiling, its records. |
 | `team` | Four tools to arrange the documents in a conversation. |
 | `intake` | The declared type, the title, the check of the PDF reader, the pace of the indexing. |
@@ -60,8 +60,9 @@ or indexed again. Three questions about a document are the host's and have to be
 `role` is the person's and `room` is the group chat's; a room's profile given as a role reads nothing. `room`
 has no default: `room=None` says the conversation is private, and a call that leaves it out is a `TypeError`.
 `seal` wraps the store to take out the documents no model may read, whoever asks: a contract still being
-written, for example. It has no default and `None` is refused. A host with nothing to keep back writes
-`seal=model_reads_every_document`, whose name is what it opens.
+written, for example. What it returns lists, finds, reads and searches as if they were not there, and passes
+every other call on. It has no default and `None` is refused. A host with nothing to keep back writes
+`seal=model_reads_every_document` (it is in `readers`), whose name is what it opens.
 
 Past `max_consults` the store is not touched and the model reads `turn_cap_message`. Each call leaves a
 record: `consult_trace` turns them into numbers and closed labels, and `report_consult_usage` hands each
@@ -78,7 +79,8 @@ when they are not of the same document. The three that write are declared `mutat
 
 - In a group chat (`room` is its profile) the tools list, change and delete only documents that the room itself
   reads, because everybody there reads the answer. Any other id is not found, and the answer does not say that
-  there are more. `room=None` says the conversation is private.
+  there are more. One that only the rooms of a target read is among those. `room=None` says the conversation is
+  private.
 - `seal` is the same as in a turn. A sealed document is not listed, is not deleted, and its readers do not
   change from here.
 

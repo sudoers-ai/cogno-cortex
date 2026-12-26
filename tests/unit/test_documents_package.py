@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import ast
+import inspect
 import re
 import subprocess
 import sys
@@ -21,6 +23,26 @@ def test_the_package_itself_needs_no_extra():
 
 def test_the_package_lists_each_of_its_modules():
     assert set(re.findall(r"~cogno_cortex\.documents\.(\w+)", SOURCES["__init__"])) == set(SOURCES) - {"__init__"}
+
+
+def test_the_example_of_the_readme_prints_what_it_says(capsys):
+    section = (ROOT / "README.md").read_text(encoding="utf-8").split("## A company's documents")[1]
+    block = section.split("```python\n")[1].split("```")[0]
+    exec(compile(block, "README.md", "exec"), {"__name__": "readme"})   # noqa: S102 — our own document
+    assert capsys.readouterr().out.strip() == block.rstrip().rsplit("# ", 1)[1]
+
+
+def test_the_wiring_of_the_host_guide_names_what_exists():
+    """The names of the two calls in ``docs/HOST_INTEGRATION.md``, against the ones they take."""
+    from cogno_cortex.documents.team import TeamDocuments
+    from cogno_cortex.documents.turn import documents_for_turn
+    section = (ROOT / "docs" / "HOST_INTEGRATION.md").read_text(encoding="utf-8").split("\n## 12. ", 1)[1]
+    block = section.split("```python\n")[1].split("```")[0]
+    for made in (documents_for_turn, TeamDocuments):
+        [call] = [node for node in ast.walk(ast.parse(block)) if isinstance(node, ast.Call)
+                  and getattr(node.func, "id", "") == made.__name__]
+        inspect.signature(made).bind(*call.args, **{k.arg: k.value for k in call.keywords if k.arg})
+        assert {"room", "seal"} <= {k.arg for k in call.keywords}
 
 
 def test_every_line_the_package_logs_is_in_the_catalogue():

@@ -211,6 +211,40 @@ topic = catalog.read(names[0]) if names else None            # a key, never a pa
 
 Wiring: [`docs/HOST_INTEGRATION.md`](docs/HOST_INTEGRATION.md) § 10 and § 11.
 
+## A company's documents
+
+`cogno_cortex.documents` (extra `documents`) decides who reads which document before `consult_documents`
+searches: a company owns the document, personas use it, and roles or group chats read it. A role nobody
+declared is the least privileged one, and a reader with nothing to read gets no tool at all.
+
+```python
+import asyncio
+from cogno_engram.adapters.in_memory import InMemoryDocumentStore
+from cogno_cortex.documents.company import CompanyDocuments
+from cogno_cortex.documents.readers import ReaderRules, company_owner_key, owner_key
+from cogno_cortex.documents.view import PersonaDocumentView
+
+readers = ReaderRules(roles=("VISITOR", "STAFF", "OWNER"), least="VISITOR", room="ROOM")
+rules = CompanyDocuments(readers=readers, one_persona=None, never_read_by=None, is_target=None)
+
+async def main():
+    store = InMemoryDocumentStore(embedding_dim=8)
+    labels = rules.new_labels(["STAFF"], title="Belay manual", personas=["GUIDE"], registry={"GUIDE": object()})
+    await store.create_document(company_owner_key("gym"), title="Belay manual", profiles=labels,
+                                media_type="text/markdown")
+    view = PersonaDocumentView(store, readers, max_documents=100)
+    guide = await view.list_documents(owner_key("gym", "GUIDE"))
+    other = await view.list_documents(owner_key("gym", "CASHIER"))
+    print([(doc.title, doc.profiles) for doc in guide], other)
+
+asyncio.run(main())   # [('Belay manual', ('STAFF',))] []
+```
+
+Two arguments of a turn have no default, because forgetting one would open a document: `room`, the group chat
+the turn is in, where everybody reads the answer, and `seal`, which takes out what no model may read. The whole
+contract is in [`docs/COMPANY_DOCUMENTS.md`](docs/COMPANY_DOCUMENTS.md), and the wiring in
+[`docs/HOST_INTEGRATION.md`](docs/HOST_INTEGRATION.md) § 12.
+
 ## What stays at the host
 
 The concrete skills (shell/browser/...), the web search key and its ceiling, shell/http/remote **providers**
@@ -259,11 +293,13 @@ Every `.md` of this repository.
 - [`docs/HOST_INTEGRATION.md`](docs/HOST_INTEGRATION.md) — how a host wires cortex: the pieces,
   the per-turn flow, how a skill becomes a tool, custom providers, composing with MCP and native
   tools, feedback and metering, § 7, `consult_documents`, § 8, the web skills, § 9, the two
-  memory skills, § 10, the catalog of topics, and § 11, the PDF documents.
+  memory skills, § 10, the catalog of topics, § 11, the PDF documents, and § 12, a company's documents.
 - [`docs/CONSULT_DOCUMENTS.md`](docs/CONSULT_DOCUMENTS.md) — the full contract of the documents
   skill: the two gates, the description, the two fused searches, the floors and their one
   exception, reading a document whole, «did you mean…?» over a negative, what the executor reads,
   what a call spends, the record, and what stays with the host.
+- [`docs/COMPANY_DOCUMENTS.md`](docs/COMPANY_DOCUMENTS.md) — a company's documents: who reads one, the
+  pieces of the package, the room and the seal of a turn, and the options that open something.
 - [`docs/WEB_TOOLS.md`](docs/WEB_TOOLS.md) — the two web skills: the provider, the personal-data
   refusal, the fetch guards (SSRF and the rest), extraction, the cache, the record.
 - [`LOGGING.md`](LOGGING.md) — what the library logs, at which level, and what a line never

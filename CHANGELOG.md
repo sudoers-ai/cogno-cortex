@@ -18,7 +18,9 @@
   what the person wrote is quoted only through a `guard`. `offer_record`, `pending_offer` and `carry_offer` keep
   the names for the next message of the same reader, inside an `OfferLife` and while each of them may still be
   told; `picked` says in code which one was chosen, by its name or by a message that is only its
-  place in the list («2», «the 2nd»). Two new WARNING lines, `documents_names_unreadable` and `documents_name_search_failed`, carry the
+  place in the list («2», «the 2nd»). A number that a title prints is part of its name and a code is read whole,
+  whatever the `search_name` drops: «level 1» is not «Level 12», and «yes, T4.18» is no yes to «T4.17 - Knots».
+  Two new WARNING lines, `documents_names_unreadable` and `documents_name_search_failed`, carry the
   class of the error only. Contract: `docs/COMPANY_DOCUMENTS.md`; wiring:
   `docs/HOST_INTEGRATION.md` § 12.
 

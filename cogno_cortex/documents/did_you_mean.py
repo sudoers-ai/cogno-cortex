@@ -38,11 +38,11 @@ import hashlib
 import logging
 import math
 import re
-from collections.abc import Callable, Iterable, Mapping, MutableMapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field
 from itertools import chain, groupby, islice
 from string import Formatter
-from typing import Any, Optional
+from typing import Any, NamedTuple, Optional
 from unicodedata import category
 
 from cogno_anima import metakeys as mk
@@ -86,18 +86,18 @@ MIN_ASKED_CHARS = 3
 MAX_READ_CHARS = 2_000
 #: The most words of a message that may pick by a place in the list. What else it has to be is :data:`_PLACE`.
 MAX_PLACE_WORDS = 3
+#: The words for one option of a list.
+_OPTION = "option|opcao|opcion|alternative|alternativa|item"
 #: The WHOLE of such a message, folded: a number or an ordinal, with nothing around it but a yes, an article, the
 #: word for an option and a please. Anything else says that the number counts something: «2 kids», «2 pm ok», «às 2».
 #: So do a number and then the option («1 option», «1 opção») and the «a second» of whoever asks to be waited for.
 #: The words are the ones a person types, in English, Portuguese and Spanish: in another language only the number
 #: or the ordinal by itself picks, and the executor reads the rest.
 _PLACE = re.compile(
-    r"(?:(?:yes|ok|sim|si)\.? )?(?!a second\b)(?:(?:the|a|o|la|el) )?"
-    r"(?:(?:option|opcao|opcion)\.? )?(?:(?:number|numero|n)\.? )?"
-    r"(?:(?P<number>[0-9]+)|(?![0-9]+\b)(?P<ordinal>\w+)(?: (?:one|option|opcao|opcion)\.?)?)"
-    r"(?: (?:please|por favor)\.?)?")
-#: An ordinal written with a digit: «2nd», «2ª», «2º», «1er», «3ra», «2do». Its number is what the host lists.
-_DIGIT_ORDINAL = re.compile(r"([0-9]+)(?:st|nd|rd|th|a|o|er|e?r[ao]|d[ao])")
+    r"(?:(?:yes|ok|sim|si) )?(?!a second\b)(?P<the>(?:the|a|o|la|el) )?"
+    rf"(?:(?P<option>{_OPTION}) )?(?P<sign>(?:number|numero|n) )?"
+    rf"(?:(?P<number>[0-9]+)|(?![0-9]+\b)(?P<ordinal>\w+)(?: (?:one|{_OPTION}))?)"
+    r"(?: (?:please|por favor))?")
 #: The longest pending request the scope guard of ``cogno-anima`` renders. A longer one loses its end there.
 ASK_MAX_CHARS = 160
 
@@ -319,15 +319,17 @@ def _finite(value: Any) -> Optional[float]:
     return number if math.isfinite(number) else None
 
 
-def _search(query: str, names: "Sequence[str]", search_name: Optional[SearchName],
-            said: str) -> "tuple[str, list[tuple[float, str]]]":
+def _search(query: str, names: "Sequence[str]", search_name: Optional[SearchName], said: str,
+            label: "Callable[[str], str]" = str) -> "tuple[str, list[tuple[float, str]]]":
     """``(the one name that was chosen or "", [(score, name), …])``, the closest first, by the caller's rule.
-    A name is its own id, so that nothing a person types is an id by accident. What was not listed is no
-    answer. With no rule, and with one that raised, the equal name alone."""
+    A name is its own id, so that nothing a person types is an id by accident, and ``label`` says how much of it
+    is compared. What was not listed is no answer. With no rule, and with one that raised, the equal name
+    alone."""
     query, said = query[:MAX_READ_CHARS], said[:MAX_READ_CHARS]
     if search_name is not None:
         try:
-            answer = search_name(query, [(name, name) for name in names], said=said)
+            entries = [(name, shown) for name in names if (shown := label(name))]
+            answer = search_name(query, entries, said=said)
             return _read(answer, frozenset(names))
         except Exception as exc:  # noqa: BLE001 — the rule is the host's: a broken one finds nothing
             log.warning("event=documents_name_search_failed error=%s", type(exc).__name__)
@@ -694,6 +696,187 @@ def carry_offer(pending: "Optional[Mapping[str, Any]]", *, life: OfferLife,
     return None if turns >= life.turns else {**pending, "turns": turns}
 
 
+# ── the numbers of a name ────────────────────────────────────────────────────────────────────────
+
+#: What a fold loses or makes a letter of. The sign of an ordinal is kept as «th», because «2ª» is the second
+#: and «2A» may be a class; the sign of a number («nº 2») is the word «n».
+_ORDINAL_SIGN = re.compile(r"(?<=[0-9])\.?[\u00aa\u00ba\u00b0]")
+_NUMBER_SIGN = re.compile(r"\b[nN][\u00ba\u00b0]\.?|\u2116")
+#: What parts a number from its one letter: «T 4.17» is «T4.17», and «2-B» is «2B».
+_APART = re.compile(r"(?<=\b[b-df-mp-xz]) (?=[0-9])|(?<=[0-9])[-\u2010-\u2015](?=[a-z]\b)")
+#: A word with the digits written against it, where a dot is only between two digits; or a sign.
+_PIECE = re.compile(r"[^\W_]+(?:(?<=[0-9])\.(?=[0-9])[^\W_]+)*|\n|[^\w\s]")
+_WRITTEN = re.compile(r"([^\W\d_]*)([0-9]+(?:\.[0-9]+)*)([^\W\d_]*)")
+_NUMBER_OR_SIGN = re.compile(r"\S*[0-9]\S*|[^\w\s'\u2019]")
+_PAUSES = frozenset(",;!?\n")
+#: What makes an ordinal of a number, as it is typed. «2a» is not here: it is «2ª», or the class «2A».
+_ORDINAL_ENDS = frozenset("th st nd rd o er ra ro era ero da do".split())
+#: The words between a name and its number: «level no. 2», «level of 1999».
+_SIGN_WORDS = frozenset("n no number numero".split())
+_OF_WORDS = frozenset("of de do da dos das del".split())
+#: The words of an answer that say nothing of WHICH. These tables too are in English, Portuguese and Spanish.
+_ANSWER_WORDS = terms("yes ok please thanks want prefer have need one number quero queria prefiro escolho "
+                      "preciso favor obrigado numero si quiero prefiero tengo necesito gracias el los las",
+                      EVIDENCE_PREFIX)
+_OPTION_WORDS = terms(_OPTION.replace("|", " "), EVIDENCE_PREFIX)
+
+
+@dataclass(eq=False)
+class _Number:
+    """A number as a text writes it, and the words it is written beside."""
+
+    letters: str                # against its front, when they are no word: the «t» of «T4.17»
+    value: "tuple[str, ...]"    # («4», «17»), without a zero in front
+    after: str                  # the letter against its end, or "th" for an ordinal
+    of: str = ""                # the word before it: «level» in «level 2», «level no. 2», «level of 1999»
+    to: str = ""                # the word after it: «knots» in «2. Knots»
+    counts: bool = False        # with a blank and nothing else before that word: «2 kids»
+    first: bool = False         # no word of the text is before it
+    rest: "set[str]" = field(default_factory=set)       # the words after it, up to a pause
+
+    @property
+    def is_code(self) -> bool:
+        return bool(self.letters) or len(self.value) > 1 or self.after not in ("", "th")
+
+
+class _Parts(NamedTuple):
+    """A title or an answer: its words, but for the function words, and its numbers. ``spoken`` are the words as
+    they are written, for the ones that say a place; what follows an «of» says none: «a de segunda» is
+    Monday's."""
+
+    words: "frozenset[str]"
+    numbers: "list[_Number]"
+    spoken: "frozenset[str]"
+
+    def numbers_of(self, word: str) -> "list[_Number]":
+        """The numbers ``word`` can have here: its own, and any of them when it has none."""
+        return [one for one in self.numbers if one.of == word] or self.numbers
+
+
+class _Claim(NamedTuple):
+    """What ONE number of an answer says: the options it can be true of, and whether it names one. ``strange`` is
+    a number of something that was not offered: a yes beside it is not a yes to the one option. ``aside`` is a
+    number that no title has, of a word that none has («day 5»): it does not undo a name with its number."""
+
+    fits: "set[int]"
+    names: bool = False
+    strange: bool = False
+    aside: bool = False
+
+
+def _term(word: str) -> str:
+    return min(terms(word, EVIDENCE_PREFIX), default="")
+
+
+def _having(titles: "Sequence[_Parts]", word: str) -> "set[int]":
+    return {i for i, title in enumerate(titles) if word in title.words}
+
+
+def _printing(titles: "Sequence[_Parts]", test: "Callable[[_Number], Any]") -> "set[int]":
+    return {i for i, title in enumerate(titles) if any(map(test, title.numbers))}
+
+
+def _unnumbered(name: str) -> str:
+    """A title without its numbers: «Knots», which is what somebody calls «T4.17 - Knots»."""
+    return " ".join(_NUMBER_OR_SIGN.sub(" ", name).split())
+
+
+def _pieces(text: str) -> "Iterator[Any]":
+    """The words, the numbers and the signs of a text, in order. A word written against a number is a word
+    («level2»), and what mixes them otherwise is a code, read whole («10h30»)."""
+    for found in _PIECE.finditer(_APART.sub("", fold(_ORDINAL_SIGN.sub("th", _NUMBER_SIGN.sub("n ", text))))):
+        run = _WRITTEN.fullmatch(found[0])
+        if run is None:
+            yield _Number(found[0], ("",), "") if any(map(str.isdigit, found[0])) else found[0]
+            continue
+        letters, digits, after = run.groups()
+        if _term(letters) or letters in _SIGN_WORDS:
+            yield letters
+            letters = ""
+        after = "th" if after in _ORDINAL_ENDS else after
+        unit = after if len(after) > 1 and after != "th" else ""
+        yield _Number(letters, tuple(one.lstrip("0") or "0" for one in digits.split(".")), "" if unit else after)
+        if unit:
+            yield unit
+
+
+def _parts(text: str) -> _Parts:
+    words: "set[str]" = set()
+    spoken: "set[str]" = set()
+    numbers: "list[_Number]" = []
+    of = ""                             # the word a number would be of
+    before: Any = ""                    # the piece before this one
+    waits: Optional[_Number] = None     # the number whose next word was not read yet
+    start = 0                           # the first number after the last pause
+    for piece in _pieces(text):
+        if isinstance(piece, _Number):
+            piece.of, piece.first = of, not words and not spoken
+            numbers.append(piece)
+            of, waits = "", piece
+        elif piece in _PAUSES or piece == ".":
+            start = len(numbers)
+            if piece != ".":            # «no. 2» and «2. Knots» go on after it
+                of, waits = "", None
+        elif piece[0].isalnum() and piece not in _SIGN_WORDS:
+            term = _term(piece)
+            if waits is not None:
+                waits.to, waits.counts, waits = term, before is waits, None
+            if term:
+                words.add(term)
+                for number in numbers[start:]:
+                    number.rest.add(term)
+            if before not in _OF_WORDS:
+                spoken.add(piece)
+            if piece not in _OF_WORDS:
+                of = term
+        before = piece
+    return _Parts(frozenset(words), numbers, frozenset(spoken))
+
+
+def _same(said: _Number, its: _Number) -> bool:
+    """Is the number somebody said the one a title prints? «2» is «2º», and «2a» is how «2ª» is typed. The
+    letters of «T4.17» count when both have them, and those of «A2» always: without them it is a plain
+    number."""
+    return (said.value == its.value
+            and (said.after == its.after or (said.after, its.after) in (("", "th"), ("th", ""), ("a", "th")))
+            and (said.letters == its.letters or len(its.value) > 1 and not (said.letters and its.letters)))
+
+
+def _claims(answer: _Parts, titles: "Sequence[_Parts]", ordinals: "Mapping[str, int]") -> "Iterator[_Claim]":
+    """What each number of an answer says, by what it is written beside:
+
+    * after a word of a title it is part of a name: the title that has both, and the words that follow;
+    * a code, when a title has one: the titles that carry it;
+    * after the word for an option it is a place;
+    * before the word that a title prints after the same number («2. Knots»), that title;
+    * before any other word it counts something («2 kids») and says nothing;
+    * anywhere else, the titles that print it. When none does, a title without a number may still be the one that
+      was named («Knots, at 10»), and so may one whose number was said («level 2, the exam is on day 5»)."""
+    known: "frozenset[str]" = frozenset().union(*(title.words for title in titles))
+    coded = bool(_printing(titles, lambda its: its.is_code))
+    for one in answer.numbers:
+        same = [[its for its in title.numbers if _same(one, its)] for title in titles]
+        fits = {i for i, found in enumerate(same) if found}
+        follow = one.rest - _FRAME - _ANSWER_WORDS
+        whole = {i for i, title in enumerate(titles) if follow <= title.words}
+        alone = not one.of or one.of in _ANSWER_WORDS
+        plain = not one.to or one.to in known or one.to in _ANSWER_WORDS
+        leads = {i for i in fits if alone and one.to and any(its.to == one.to and not its.of for its in same[i])}
+        if one.of in known:
+            # A word with a number of its own has that one: «level 3» is not «Level 2 - Lesson 3».
+            yield _Claim({i for i in whole & _having(titles, one.of)
+                          if any(its in same[i] for its in titles[i].numbers_of(one.of))}, names=True)
+        elif coded and one.is_code:
+            yield _Claim(fits, names=True)
+        elif one.of in _OPTION_WORDS:
+            yield _Claim({ordinals.get(one.value[0], -1)})
+        elif leads:
+            yield _Claim(leads & whole, names=True)
+        elif not (alone and one.counts and not plain and not one.letters and not one.after):
+            yield _Claim(fits or {i for i, title in enumerate(titles) if not title.numbers},
+                         strange=not (fits and alone and plain), aside=not (fits or alone))
+
+
 # ── the next message ─────────────────────────────────────────────────────────────────────────────
 
 @dataclass(frozen=True)
@@ -705,7 +888,7 @@ class AnswerRules:
       refused.
     * ``ordinals``: the words for a place in the list, folded, and the place, from 0: ``{"first": 0}``.
     * ``search_name``: the rule that finds a name (module docstring). Without it a message picks a name only
-      by being exactly that name."""
+      by being exactly that name, or by a number or a code printed in it (:func:`picked`)."""
 
     affirms: "Callable[[str], Any]"
     denies: "Callable[[str], Any]"
@@ -721,36 +904,110 @@ class AnswerRules:
 def picked(text: Any, options: "Sequence[str]", rules: AnswerRules) -> str:
     """The ONE of ``options`` this message picks, or ``""``: nobody can say which, and nothing is guessed.
 
-    A no picks nothing. Then the name the message has, when ``search_name`` is sure of one; then the place in
-    the list, when that is all the message says («2», «option 2», «the 2nd», «a segunda»), in at most
-    :data:`MAX_PLACE_WORDS` words; then a yes, when one name was offered."""
+    A no picks nothing. Then the place in the list, when that is all the message says («2», «option 2», «the
+    2nd», «a segunda»), in at most :data:`MAX_PLACE_WORDS` words; then the name the message has, when
+    ``search_name`` is sure of one; then a yes, when one name was offered and the message names nothing else.
+
+    **A number that a title prints is part of its name, and so is a code.** The name ``search_name`` found has to
+    have them, and they say which one it is when it is sure of none:
+
+    * After a word of the titles a number is part of a name, whatever the word: «level 1» is the title with
+      «level» AND 1, so over «Level 12» and «Level 2» it is neither. «02» is «2», and a number of something else
+      does not undo it: «level 2, the exam is on day 5».
+    * A code is read whole: over «T4.17 - Knots», «T4.18» picks nothing, with a yes or without one. «4.17» is
+      «T4.17», because the letters count when both have them.
+    * A number is worth more than a place: over «Level 2 - Knots» and «Level 3 - Knots», «the 2» is the first and
+      «the second» is the second. «2» alone, and «option 2», are the place in what was shown.
+    * Two readings that disagree pick nothing: a place and another name; «2», when «2. Ropes» was shown first;
+      «the second», when that is a word of another title.
+    * A title is its words too: «knots» is «T4.17 - Knots» when no other title has just those. ``search_name`` is
+      asked once more for that, with each title without its numbers."""
     said = text if isinstance(text, str) else ""
     if not all(map(_is_name, options)) or not options or not said.strip():
         return ""
     yes = _says_true(rules.affirms, said)
     if not yes and not _says_true(lambda one: rules.denies(one) is False, said):
         return ""
-    chosen = _search(_line(said), options, rules.search_name, _line(said))[0]
-    if chosen:
-        return chosen
-    place = _place(said, rules.ordinals)
-    if place is not None and place < len(options):
-        return options[place]
-    return options[0] if yes and len(options) == 1 else ""
+    titles = [_parts(one) for one in options]
+    numbered = any(title.numbers for title in titles)
+    line = _line(said)
+    if len(said) > MAX_READ_CHARS:
+        if numbered:
+            return ""                       # the number that says which may be past what is read
+        said = ""
+    answer = _parts(said)
+    chosen = _search(line, options, rules.search_name, line)[0]
+    at = _place(said, answer, titles, rules.ordinals)
+    if at is not None:
+        return options[at] if at >= 0 and chosen in ("", options[at]) else ""
+    if not chosen and numbered and not answer.numbers:
+        chosen = _search(line, options, rules.search_name, line, _unnumbered)[0]
+        if chosen and [title.words for title in titles].count(titles[options.index(chosen)].words) > 1:
+            return ""                       # «knots», and two titles that only their numbers tell apart
+    at = _named(answer, titles, options.index(chosen) if chosen else None, yes, rules.ordinals)
+    return options[at] if at >= 0 else ""
 
 
-def _place(said: str, ordinals: "Mapping[str, int]") -> Optional[int]:
+def _place(said: str, answer: _Parts, titles: "Sequence[_Parts]",
+           ordinals: "Mapping[str, int]") -> Optional[int]:
     """The place in the list a message says, from 0, or ``None`` when that is not all it says (:data:`_PLACE`).
-    A sum, a price or a percentage («+1», «$2», «2%») is not a place, whatever is around it."""
-    if len(said) > MAX_READ_CHARS or any(one in "%\u2030" or category(one) in ("Sc", "Sm") for one in said):
+    It is ``-1`` when no option is there, and when another title has that number, or that word, as its own. A
+    sum, a price or a percentage («+1», «$2», «2%») is not a place, whatever is around it."""
+    if any(one in "%\u2030" or category(one) in ("Sc", "Sm") for one in said):
         return None
-    words = re.findall(r"[\w.]+", fold(re.sub(r"\b([nN])\u00ba", r"\1", said)))   # «nº 2» folds to a «no 2»
+    words = [word.rstrip(".") for word in re.findall(r"[\w.]+", fold(_NUMBER_SIGN.sub("n ", said)))]
     shape = _PLACE.fullmatch(" ".join(words)) if len(words) <= MAX_PLACE_WORDS else None
-    if shape is None:
-        return None
+    if shape is None or shape["option"] and _having(titles, _term(shape["option"])):
+        return None                         # «option 2» is the name of «Option 2 - Nights»
     word = shape["number"] or shape["ordinal"]
-    digits = _DIGIT_ORDINAL.fullmatch(word)
-    return ordinals.get(word, ordinals.get(digits[1]) if digits else None)
+    one = answer.numbers[0] if answer.numbers else None
+    at = ordinals.get(word, ordinals.get(one.value[0]) if one else None)
+    if one is None:
+        if at is None:
+            return None
+        nth = (str(at + 1),)
+        its_own = _printing(titles, lambda its: its.after == "th" and its.value == nth)
+        return at if at < len(titles) and its_own | _having(titles, _term(word)) <= {at} else -1
+    if shape["ordinal"] and (one.after not in ("a", "th") or not word[0].isdigit()
+                             or one.after == "a" and _printing(titles, lambda its: its.after not in ("", "th"))):
+        return None                         # a code: «T4», or «2A» when the titles have classes
+    same = _printing(titles, lambda its: _same(one, its))
+    if shape["number"] and (shape["option"] or not shape["the"] and not shape["sign"]):
+        its_own = _printing(titles, lambda its: its.first and its.value == one.value)
+    elif shape["number"] and same:
+        return same.pop() if len(same) == 1 else -1
+    else:
+        its_own = _printing(titles, lambda its: its.value == one.value)
+    if at is not None and at < len(titles):
+        return at if its_own <= {at} else -1
+    if shape["option"] or one.value[0] in map(str, range(1, len(titles) + 1)):
+        return -1
+    return same.pop() if len(same) == 1 else -1
+
+
+def _named(answer: _Parts, titles: "Sequence[_Parts]", sure: Optional[int], yes: bool,
+           ordinals: "Mapping[str, int]") -> int:
+    """The option a message names, or ``-1``. ``sure`` is the one ``search_name`` chose, or ``None``: the numbers
+    of the message have to be true of it. When there is none, a number that is part of a name says which option,
+    with the other words the titles have; and a yes is the one option, when no number is of something else."""
+    claims = list(_claims(answer, titles, ordinals))
+    names = any(claim.names for claim in claims)
+    left = set(range(len(titles))).intersection(*(one.fits for one in claims if not (names and one.aside)))
+    says = answer.words - _FRAME - _ANSWER_WORDS
+    order = {_term(word): ordinals[word] for word in answer.spoken & ordinals.keys()}
+    if sure is not None and not names:
+        if says & titles[sure].words <= order.keys() and any(place != sure for place in order.values()):
+            return -1                       # «I want the second»: is it «Second floor», or the second one?
+        return sure if sure in left else -1
+    for word, place in order.items():
+        left &= {place, *_having(titles, word)}
+    if sure is not None:
+        return sure if sure in left else -1
+    if names:
+        for word in says:
+            left &= _having(titles, word) or left
+        return left.pop() if len(left) == 1 else -1
+    return 0 if yes and len(titles) == 1 and left and not any(claim.strange for claim in claims) else -1
 
 
 @dataclass(frozen=True)

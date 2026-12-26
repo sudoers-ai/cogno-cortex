@@ -15,6 +15,7 @@ from types import SimpleNamespace as Bag
 import pytest
 from cogno_anima import metakeys as mk
 from cogno_anima.security.prompt_guard import parses_as_tool_call
+from cogno_engram.textfold import fold
 
 from cogno_cortex.documents import did_you_mean as mod
 from cogno_cortex.documents.did_you_mean import (
@@ -1056,6 +1057,179 @@ def test_without_a_rule_a_message_is_the_name_or_it_is_not():
 def test_an_ordinal_is_one_folded_word_and_a_place(ordinals):
     with pytest.raises(ValueError):
         AnswerRules(YES, NO, ordinals)
+
+
+# ── the answer, when the titles have numbers ─────────────────────────────────────────────────────
+
+def whole_name(query, entries, said=""):
+    """The strictest rule a host can give: sure of the one title that is all the words asked, in any order."""
+    found = [Bag(id=id_, label=label) for id_, label in entries if sorted(fold(label).split()) == sorted(fold(query).split())]
+    return Bag(outcome="sure", chosen=found[0]) if len(found) == 1 else Bag(outcome="none")
+
+
+def pick(text, options, rule):
+    return picked(text, options, AnswerRules(lambda one: one.lower().startswith(("yes", "ok", "sim", "sí")), NO, SPOKEN, rule))
+
+
+SEARCHES = (shared_words, whole_name, None)
+LEVELS, MODULOS = ["Level 2 - Knots", "Level 3 - Knots"], ["Módulo 2 - Cordas", "Módulo 3 - Cordas"]
+NIVELES, GROUPS = ["Nivel 2 - Cuerdas", "Nivel 3 - Cuerdas"], ["Group 3", "Group 12", "Group 2"]
+CODES, POINTS = ["T4.17 - Knots", "T4.19 - Ropes"], ["2.1 Prices", "2.2 Dates"]
+ROOMS, CLASSES = ["Room A1", "Room A2"], ["Class 2A", "Class 2B"]
+LESSONS, DAYS = ["Level 2 - Lesson 3", "Level 3 - Lesson 1"], ["Turma de segunda", "Turma de terça"]
+
+#: By rule of :func:`picked`: what is said, the titles that were offered, and the one that is picked, or None.
+NUMBERED = {
+    "a code is read whole": [
+        ("T4.17", CODES, 0), ("t4.17?", CODES, 0), ("yes, T4.17.", CODES, 0), ("the T4.19", CODES, 1), ("4.17", CODES, 0),
+        ("T 4.17", CODES, 0), ("T04.17", CODES, 0), ("T4.19 - Ropes", CODES, 1), ("the second, T4.19", CODES, 1),
+        ("o T4.19", CODES, 1), ("el T4.19", CODES, 1), ("quiero el 4.19", CODES, 1), ("2.1", POINTS, 0), ("T2.1", POINTS, 0),
+        ("the 2.2, please", POINTS, 1), ("A2", ROOMS, 1), ("room A2", ROOMS, 1), ("2B", CLASSES, 1), ("2a", CLASSES, 0),
+        ("class 2-B", ["Class 2-A", "Class 2-B"], 1), ("4x4", ["Lorry 4x4", "Lorry 4x2"], 0),
+        ("lei 1.234", ["Lei 1.234/2001", "Lei 5.678/2002"], 0), ("ley 1.017", ["Ley 1.016", "Ley 1.017"], 1),
+        ("the first, T4.19", CODES, None), ("option 1, T4.19", CODES, None), ("T4.17 and T4.19", CODES, None),
+        ("T4.19 - Knots", CODES, None), ("knots T4.19", CODES, None), ("4.17", ["T4.17 - Knots", "M4.17 - Ropes"], None),
+        ("A3", ROOMS, None), ("B2", ROOMS, None), ("B 2", ROOMS, None), ("the 2nd A", ROOMS, None), ("2C", CLASSES, None),
+        ("yes, 2C", ["Class 2A"], None), ("la 2C", ["Clase 2A", "Clase 2B"], None), ("lorry 4x6", ["Lorry 4x4", "Prices"], None),
+        ("class 2-B", ["Class 2-A - Dates", "Prices"], None)],
+    "a place said as one": [
+        ("option 2", LEVELS, 1), ("the option 2", LEVELS, 1), ("2", LEVELS, 1), ("2.", LEVELS, 1), ("yes, 2", LEVELS, 1),
+        ("alternative 2", LEVELS, 1), ("item 1", LEVELS, 0), ("option 02", LEVELS, 1), ("opção 2", MODULOS, 1),
+        ("opção nº2", MODULOS, 1), ("a opção 2", MODULOS, 1), ("alternativa 2", MODULOS, 1), ("la opción 2", NIVELES, 1),
+        ("option 2", GROUPS, 1), ("3", GROUPS, 2), ("2", POINTS, 1), ("2", ["1. Opening hours", "2. Prices"], 1),
+        ("option 2", ["Option 3 - Nights", "Option 2 - Mornings"], 1), ("opción 2", ["Opción 3 - Noches", "Opción 2 - Días"], 1),
+        ("option 3", LEVELS, None), ("opción 3", NIVELES, None), ("opção 0", MODULOS, None), ("option 12", GROUPS, None),
+        ("option 10", ["Level 2 - Knots", "Level 10 - Knots"], None), ("option 2, level 2", LEVELS, None),
+        ("option 1, prices", ["Knots", "Prices"], None), ("opción 1, precios", ["Nudos", "Precios"], None),
+        ("yes, option 2", ["Prices"], None), ("option 2", ["2. Prices", "Dates"], None),
+        ("opção 2", ["2. Preços", "Reservas"], None), ("2", ["2. Prices", "1. Opening hours"], None),
+        ("1.", ["2. Precios", "1. Reservas"], None), ("2", ["Nº 2 - Preços", "Nº 1 - Reservas"], None),
+        ("2", ["#2 Prices", "#1 Dates"], None), ("2", ["2º semestre", "1º semestre"], None),
+        ("2", ["2A - Prices", "1A - Dates"], None)],
+    "a number after a word of the titles": [
+        ("level 2", LEVELS, 0), ("Level 3 - Knots", LEVELS, 1), ("the level 3 one", LEVELS, 1), ("yes, the level 2", LEVELS, 0),
+        ("level no. 3", LEVELS, 1), ("level3", LEVELS, 1), ("level 03", LEVELS, 1), ("knots 3", LEVELS, 1),
+        ("módulo 2", MODULOS, 0), ("sim, o modulo 2", MODULOS, 0), ("Módulo 2 - Cordas, por favor", MODULOS, 0),
+        ("módulo 2", ["Módulo 02 - Cordas", "Módulo 03 - Cordas"], 0), ("el nivel 3", NIVELES, 1), ("sí, el nivel 2", NIVELES, 0),
+        ("quiero el nivel 3 de cuerdas", NIVELES, 1), ("level 2", ["Level 3 - Knots", "Workshop 2 - Ropes", "Level 2 - Knots"], 2),
+        ("level 3", LESSONS, 1), ("lesson 3", LESSONS, 0), ("2. knots", ["2. Knots", "3. Knots"], 0),
+        ("2º nivel", ["1º nivel", "2º nivel"], 1), ("2a turma", ["1ª turma", "2ª turma"], 1),
+        ("semestre 2", ["1º semestre", "2º semestre"], 1), ("turma de 1999", ["Turma de 1998", "Turma de 1999"], 1),
+        ("rules 02/1999", ["Rules 01/1999", "Rules 02/1999"], 1), ("level 2, the exam is on day 5", LEVELS, 0),
+        ("módulo 2, a prova é no dia 5?", MODULOS, 0), ("nivel 3, el examen es el día 5", NIVELES, 1), ("T4.17, room 9", CODES, 0),
+        ("level 2, room 3", LEVELS, None), ("level 2, at 10", LEVELS, None), ("level 2 or the 5", LEVELS, None),
+        ("level 4", LEVELS, None), ("level 1", ["Level 12", "Level 2"], None), ("level 3 - Ropes", LEVELS, None),
+        ("workshop 3", LEVELS, None), ("módulo 3 de nós e rapel", MODULOS, None),
+        ("Level 2 - Knots", ["Level 2 - Ropes", "Level 3 - Knots"], None),
+        ("the first, level 10", ["Level 4 - Knots", "Level 10 - Knots"], None), ("level 2", ["Level II", "Level III"], None),
+        ("módulo 2", ["Módulo 4 - Cordas", "Preços"], None), ("nivel 2", ["Nivel 4 - Cuerdas", "Precios"], None),
+        ("turma 1 de escalada", ["Turma 12 - Escalada", "Turma 2 - Rapel"], None),
+        ("group 3", ["Level 3 - Knots", "Group 2 - Ropes"], None), ("level 3", ["Level 2 - Lesson 3", "Level 4 - Lesson 1"], None),
+        ("workshop 3 on knots", ["Level 2 - Knots", "Prices"], None), ("knots, the 3", ["Level 2 - Knots", "Prices"], None)],
+    "a number is worth more than a place": [
+        ("the 2", LEVELS, 0), ("the 3", LEVELS, 1), ("number 2", LEVELS, 0), ("#3", LEVELS, 1), ("3", LEVELS, 1),
+        ("a 2", MODULOS, 0), ("nº 2", MODULOS, 0), ("nº3", MODULOS, 1), ("el 2", NIVELES, 0), ("el 3", NIVELES, 1),
+        ("10", ["Level 2 - Knots", "Level 10 - Knots"], 1), ("the second", LEVELS, 1), ("the first", LEVELS, 0),
+        ("the second option", GROUPS, 1), ("o segundo", MODULOS, 1), ("el segundo", NIVELES, 1), ("primera", NIVELES, 0),
+        ("the second", CODES, 1), ("a segunda", ["Turma 2A", "Turma 2B"], 1),
+        ("the 2nd", ["Level 1 - Knots", "Level 2 - Knots"], 1), ("the 2", ["Prices", "2.1 Dates", "Groups of 1999"], 1),
+        ("4", LEVELS, None), ("the 4", LEVELS, None), ("the third", LEVELS, None), ("the 2nd", LEVELS, None),
+        ("the 2 or the 3", LEVELS, None), ("the first, the 3", LEVELS, None), ("the 2", ["Class 2A", "Class 3A"], None),
+        ("the 10", ["Level 10 - Knots", "Workshop 10 - Ropes"], None),
+        ("the 2", ["Level 2 - Knots", "Workshop 2 - Ropes", "Workshop 5 - Dates"], None),
+        ("a segunda", DAYS, None), ("quero a segunda", DAYS, None), ("la segunda", ["Clase de segunda mano", "Precios"], None),
+        ("the second", ["Second floor", "Prices"], None), ("I want the second", ["Second floor", "Prices"], None),
+        ("the second", ["2nd term", "1st term"], None), ("the first", ["Prices", "First steps"], None),
+        ("level", LEVELS, None), ("the 2 levels", LEVELS, None), ("at 2", LEVELS, None), ("a las 2", NIVELES, None),
+        ("às 2", MODULOS, None), ("2 kids", LEVELS, None), ("yes", LEVELS, None), ("no, the 2", LEVELS, None)],
+    "a yes to the one that was offered": [
+        ("yes", LEVELS[:1], 0), ("sí", NIVELES[:1], 0), ("yes, level 2", LEVELS[:1], 0), ("yes, 2", LEVELS[:1], 0),
+        ("yes, the first", LEVELS[:1], 0), ("yes, I have 3 kids", LEVELS[:1], 0), ("sí, tengo 2 hijos", ["Precios"], 0),
+        ("yes, level 3", LEVELS[:1], None), ("sí, el nivel 3", NIVELES[:1], None), ("yes, the 3", LEVELS[:1], None),
+        ("yes, workshop 3", LEVELS[:1], None), ("yes, workshop 3", ["Prices"], None), ("ok, room 4B", ["Prices"], None),
+        ("yes, the second", ["Prices"], None), ("sí, el segundo", ["Precios"], None), ("yes, 2", ["Prices"], None)],
+}
+
+
+@pytest.mark.parametrize("text,options,at", [case for cases in NUMBERED.values() for case in cases],
+                         ids=[f"{name}: {case[0]}" for name, cases in NUMBERED.items() for case in cases])
+def test_a_number_that_a_title_prints_is_part_of_its_name(text, options, at):
+    assert [pick(text, options, rule) for rule in SEARCHES] == ["" if at is None else options[at]] * 3
+
+
+@pytest.mark.parametrize("text", ["T4.18", "t4.18", "yes, T4.18", "ok, the T4.18", "sim, T4.18", "sí, el T4.18", "I want T4.18",
+                                  "T4.18 - Knots", "T4", "T4.1", "T4.170", "T 4.18", "4.18", "M4.17", "M 4.17", "T4.17.2",
+                                  "T4.17b2", "T4-18", "the first, T4.18", "T4.17 or T4.18"])
+def test_a_code_that_was_not_offered_picks_nothing_with_a_yes_or_without(text):
+    for options in (CODES[:1], ["T4.17"], CODES):
+        assert [pick(text, options, rule) for rule in SEARCHES] == [""] * 3, options
+
+
+def test_a_title_is_picked_by_its_number_and_one_that_was_not_offered_is_nobody():
+    """Lists made by one seed. A title is said by its number, as people write it, to a list that has it and to one
+    that does not."""
+    rnd = random.Random(4)
+    shapes = {"Level {n} - {t}": ("level {n}", "the level {n}", "level {n} {t}", "yes, level {n}, please", "level{n}"),
+              "Módulo {n}: {t}": ("módulo {n}", "o módulo {n} de {t}", "quero o modulo 0{n}", "módulo nº {n}"),
+              "Clase {n}": ("clase {n}", "la clase {n}", "sí, la clase {n}", "clase número {n}"),
+              "T4.{n} - {t}": ("T4.{n}", "4.{n}", "the T4.{n}", "yes, T4.{n} - {t}"), "Room A{n}": ("A{n}", "ok, the A{n}"),
+              "{t} {n}": ("{t} {n}", "the {t} {n}", "{t} nº {n}"), "{n}. {t}": ("{n}. {t}", "{n} - {t}", "yes, {n}. {t}")}
+    for _ in range(1500):
+        shape = rnd.choice(list(shapes))
+        said, *others = [{"n": n, "t": rnd.choice(("Knots", "Ropes", "Night climbing", "Reservas"))}
+                         for n in rnd.sample((1, 2, 3, 12, 13, 21), rnd.choice((2, 3, 4)))]
+        text, title = rnd.choice(shapes[shape]).format(**said), shape.format(**said)
+        options = [shape.format(**one) for one in others]
+        assert [pick(text, options, rule) for rule in SEARCHES] == [""] * 3, (text, options)
+        options.insert(rnd.randrange(len(options) + 1), title)
+        assert [pick(text, options, rule) for rule in SEARCHES] == [title] * 3, (text, options)
+
+
+def test_the_words_beside_a_number_are_still_the_hosts_to_find():
+    for text, options, at in (
+            ("ropes", CODES, 1), ("the knots one", CODES[:1], 0), ("knots", LEVELS, None), ("a de segunda", DAYS, 0),
+            ("I want 2 copies of Prices", ["Level 2 - Knots", "Level 3 - Prices"], 1), ("Prices, at 10", ["Prices", "Knots"], 0),
+            ("Prices, the ones of 2.500 euros", ["Prices", "Knots"], 0), ("Knots at 3", ["Level 2 - Knots", "Prices"], None)):
+        assert pick(text, options, shared_words) == ("" if at is None else options[at]), text
+        assert pick(text, options, whole_name) == ("T4.19 - Ropes" if text == "ropes" else ""), text
+        assert pick(text, options, None) == "", text
+
+
+def test_a_rule_that_is_sure_of_none_hears_the_titles_once_more_without_their_numbers():
+    titles, heard = ["T4.17 - Rope care", "Level 2: Rope care", "(3) Knots, 2ª", "1999"], []
+
+    def rule(query, entries, said=""):
+        heard.append(entries)
+        return whole_name(query, entries)
+
+    assert pick("knots", titles, rule) == "(3) Knots, 2ª"
+    assert heard == [[(one, one) for one in titles], [*zip(titles, ["Rope care", "Level Rope care", "Knots"])]]
+    assert pick("rope care", ["T4.17 - Rope care", "T4.19 - Rope care"], rule) == ""       # only a number tells them apart
+    for text, options in (("knots 9", titles), ("the first", titles), ("knots", TWO), ("knots", ["Knots", "Level 2"])):
+        heard.clear()
+        pick(text, options, rule)
+        assert len(heard) == 1, text
+
+
+def test_a_number_past_what_is_read_may_be_the_one_that_says_which():
+    long = "level 3 " + "and so on " * MAX_READ_CHARS
+    assert pick(long, LEVELS, shared_words) == pick(f"yes, {long}", LEVELS[1:], None) == ""
+    assert pick(f"knots, {long}", ["Knots", "Prices"], shared_words) == "Knots"            # no title has a number
+
+
+def test_a_long_answer_is_read_in_a_moment_and_nothing_raises():
+    pieces = ["1", ".", "t4.", "1.", "t4. ", "1 ", "2 ab ", "T4.1 ", "2-a ", "nº2 ", "2ª ", "2.º", "level 4 ", "option 2 ", "a1b2",
+              "1/", "\n", "\u0662", "\ud800", "m "]
+    crowded = [" ".join(map(str, range(i, i + 40))) for i in range(10)]
+    for options in ([f"T4.{i} - Knots {i}" for i in range(10)], crowded, LEVELS):
+        for piece in pieces:
+            start = time.process_time()
+            assert pick(f"yes, {piece * MAX_READ_CHARS}"[:MAX_READ_CHARS], options, shared_words) in ("", *options)
+            assert time.process_time() - start < 1, piece
+    rnd = random.Random(9)
+    for _ in range(1000):
+        text, *options = ("".join(rnd.choices(pieces, k=rnd.randint(1, 9))) for _ in range(4))
+        assert pick(text, options, rnd.choice(SEARCHES)) in ("", *options)
 
 
 # ── what the models read, and what a trace keeps ─────────────────────────────────────────────────

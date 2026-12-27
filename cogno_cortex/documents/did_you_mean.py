@@ -707,7 +707,8 @@ _APART = re.compile(r"(?<=\b[b-df-mp-xz]) (?=[0-9])|(?<=[0-9])[-\u2010-\u2015](?
 #: A word with the digits written against it, where a dot is only between two digits; or a sign.
 _PIECE = re.compile(r"[^\W_]+(?:(?<=[0-9])\.(?=[0-9])[^\W_]+)*|\n|[^\w\s]")
 _WRITTEN = re.compile(r"([^\W\d_]*)([0-9]+(?:\.[0-9]+)*)([^\W\d_]*)")
-_NUMBER_OR_SIGN = re.compile(r"\S*[0-9]\S*|[^\w\s'\u2019]")
+#: A number, or a code, with the letters written against it, and a sign: «COVID-19» without them is «COVID».
+_NUMBER_OR_SIGN = re.compile(r"[^\W_]*[0-9][^\W_]*(?:\.[^\W_]+)*|[^\w\s'\u2019]|_")
 _PAUSES = frozenset(",;!?\n")
 #: What makes an ordinal of a number, as it is typed. «2a» is not here: it is «2ª», or the class «2A».
 _ORDINAL_ENDS = frozenset("th st nd rd o er ra ro era ero da do".split())
@@ -742,7 +743,7 @@ class _Number:
 class _Parts(NamedTuple):
     """A title or an answer: its words, but for the function words, and its numbers. ``spoken`` are the words as
     they are written, for the ones that say a place; what follows an «of» says none: «a de segunda» is
-    Monday's."""
+    Monday's, and «a do segundo» is of THE second."""
 
     words: "frozenset[str]"
     numbers: "list[_Number]"
@@ -825,7 +826,7 @@ def _parts(text: str) -> _Parts:
                 words.add(term)
                 for number in numbers[start:]:
                     number.rest.add(term)
-            if before not in _OF_WORDS:
+            if before not in ("of", "de"):  # «a de segunda» is Monday's, and «a do segundo» the second's
                 spoken.add(piece)
             if piece not in _OF_WORDS:
                 of = term
@@ -848,7 +849,8 @@ def _claims(answer: _Parts, titles: "Sequence[_Parts]", ordinals: "Mapping[str, 
     * after a word of a title it is part of a name: the title that has both, and the words that follow;
     * a code, when a title has one: the titles that carry it;
     * after the word for an option it is a place;
-    * before the word that a title prints after the same number («2. Knots»), that title;
+    * before the word that a title prints after the same number («2. Knots»), that title; but «2 years» count,
+      and are not the «2nd year»;
     * before any other word it counts something («2 kids») and says nothing;
     * anywhere else, the titles that print it. When none does, a title without a number may still be the one that
       was named («Knots, at 10»), and so may one whose number was said («level 2, the exam is on day 5»)."""
@@ -861,7 +863,8 @@ def _claims(answer: _Parts, titles: "Sequence[_Parts]", ordinals: "Mapping[str, 
         whole = {i for i, title in enumerate(titles) if follow <= title.words}
         alone = not one.of or one.of in _ANSWER_WORDS
         plain = not one.to or one.to in known or one.to in _ANSWER_WORDS
-        leads = {i for i in fits if alone and one.to and any(its.to == one.to and not its.of for its in same[i])}
+        leads = {i for i in fits if alone and one.to and any(      # «2 years» are no «2nd year»
+            its.to == one.to and not its.of and (one.after or not its.after) for its in same[i])}
         if one.of in known:
             # A word with a number of its own has that one: «level 3» is not «Level 2 - Lesson 3».
             yield _Claim({i for i in whole & _having(titles, one.of)
@@ -920,7 +923,7 @@ def picked(text: Any, options: "Sequence[str]", rules: AnswerRules) -> str:
       «the second» is the second. «2» alone, and «option 2», are the place in what was shown.
     * Two readings that disagree pick nothing: a place and another name; «2», when «2. Ropes» was shown first;
       «the second», when that is a word of another title.
-    * A title is its words too: «knots» is «T4.17 - Knots» when no other title has just those. ``search_name`` is
+    * A title is its words too: «knots» is «T4.17 - Knots» when no other title has that word. ``search_name`` is
       asked once more for that, with each title without its numbers."""
     said = text if isinstance(text, str) else ""
     if not all(map(_is_name, options)) or not options or not said.strip():
@@ -942,8 +945,9 @@ def picked(text: Any, options: "Sequence[str]", rules: AnswerRules) -> str:
         return options[at] if at >= 0 and chosen in ("", options[at]) else ""
     if not chosen and numbered and not answer.numbers:
         chosen = _search(line, options, rules.search_name, line, _unnumbered)[0]
-        if chosen and [title.words for title in titles].count(titles[options.index(chosen)].words) > 1:
-            return ""                       # «knots», and two titles that only their numbers tell apart
+        its = titles[options.index(chosen)].words if chosen else frozenset()
+        if chosen and sum((answer.words & its or its) <= title.words for title in titles) > 1:
+            return ""                       # «knots», and another title that has the word too
     at = _named(answer, titles, options.index(chosen) if chosen else None, yes, rules.ordinals)
     return options[at] if at >= 0 else ""
 

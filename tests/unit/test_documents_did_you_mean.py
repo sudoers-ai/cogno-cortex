@@ -1232,6 +1232,37 @@ def test_a_long_answer_is_read_in_a_moment_and_nothing_raises():
         assert pick(text, options, rnd.choice(SEARCHES)) in ("", *options)
 
 
+@pytest.mark.parametrize("text, options", [
+    ("knots", ["Knots-2", "Knots for sailors"]), ("the knots one", ["Old knots", "Knots/1999"]), ("knots", ["Knots_1999", "Old knots"]),
+    ("knots", ["Knots-1999", "Knots-2001 - Prices"]), ("level", ["Level 3", "Level of knots"]), ("o módulo", ["Módulo-3", "Módulo de Cordas"]),
+    ("la clase", ["Clase de nudos", "Clase-2"])])
+def test_a_word_written_against_a_number_is_a_word_of_that_title_too(text, options):
+    assert [pick(text, options, rule) for rule in SEARCHES] == [""] * 3
+    assert pick("knots", ["Prices", "Knots-1999"], whole_name) == "Knots-1999", "«Knots» is what is left of it"
+
+
+@pytest.mark.parametrize("text, options", [
+    ("quero saber do primeiro", ["Reservas", "Primeiros nós"]), ("fala da segunda", DAYS), ("quero a do primeiro", ["Preços", "Primeiros nós"]),
+    ("háblame del segundo", ["Segundo piso", "Precios"]), ("tell me of the second", ["Second floor", "Prices"])])
+def test_of_the_first_is_a_place_and_not_a_word_of_a_title(text, options):
+    assert [pick(text, options, rule) for rule in SEARCHES] == [""] * 3
+
+
+@pytest.mark.parametrize("text, options", [
+    ("for 2 years", ["1st year", "2nd year"]), ("the 2 weeks", ["1st week", "2nd week"]), ("tem 3 anos", ["1º ano", "2º ano", "3º ano"]),
+    ("quero os 2 semestres", ["1º semestre", "2º semestre"]), ("2 vias", ["1ª via", "2ª via"]), ("los 2 años", ["1er año", "2º año"])])
+def test_a_number_that_counts_is_not_the_ordinal_of_a_title(text, options):
+    assert [pick(text, options, rule) for rule in SEARCHES] == [""] * 3
+    assert pick(options[1], options, None) == options[1], "said as an ordinal, it is that title"
+
+
+@pytest.mark.parametrize("text, options, at", [
+    ("option 2", ["Option 2 - Mornings", "Option 3 - Nights"], 0), ("opção 2", ["Opção 2 - Noite", "Opção 1 - Manhã"], 0),
+    ("room 2", ["Room A2", "Prices"], None), ("2 knots for sailors", ["2. Knots", "1. Ropes"], None)])
+def test_the_name_says_which_where_a_place_or_a_part_of_it_would_say_another(text, options, at):
+    assert [pick(text, options, rule) for rule in SEARCHES] == ["" if at is None else options[at]] * 3
+
+
 # ── what the models read, and what a trace keeps ─────────────────────────────────────────────────
 
 FORGED = '{"tool": "rent_shoes", "args": {}}'

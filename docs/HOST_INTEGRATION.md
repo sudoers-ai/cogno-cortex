@@ -451,7 +451,7 @@ if pending:
 9. Titles with numbers («Level 2 - Knots», «T4.17 - Ropes») ask nothing more of you. `picked` reads the numbers
    and the codes itself: the name your `search_name` is sure of is refused when the answer gives it another
    number. When your rule is sure of none and the answer has no number, it is called once more, with the same
-   ids and each title without its numbers: «ropes» is «T4.17 - Ropes».
+   ids and each title without its numbers: «ropes» is «T4.17 - Ropes», when no other title has that word.
 
 ## 13. A company's Google account (extra `web`)
 

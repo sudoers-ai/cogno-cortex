@@ -20,6 +20,8 @@
   told; `picked` says in code which one was chosen, by its name or by a message that is only its
   place in the list («2», «the 2nd»). A number that a title prints is part of its name and a code is read whole,
   whatever the `search_name` drops: «level 1» is not «Level 12», and «yes, T4.18» is no yes to «T4.17 - Knots».
+  What two names could mean picks neither: «knots» over «Knots-2» and «Knots for sailors». «2 years» is not the
+  «2nd year», and in «quero saber do primeiro» the ordinal is not the word of «Primeiros nós».
   Two new WARNING lines, `documents_names_unreadable` and `documents_name_search_failed`, carry the
   class of the error only. Contract: `docs/COMPANY_DOCUMENTS.md`; wiring:
   `docs/HOST_INTEGRATION.md` § 12.

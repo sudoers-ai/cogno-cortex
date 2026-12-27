@@ -122,8 +122,11 @@ is neither. Over «T4.17 - Knots», «T4.18» picks nothing, with a yes or witho
 number is worth more than a place: over «Level 2 - Knots» and «Level 3 - Knots», «the 2» is the first and «the
 second» is the second, while «2» alone and «option 2» are the place in what was shown. A title with a number is
 picked by its name only when the numbers of the answer are true of it, but for those of something else: «2
-kids», or «level 2, the exam is on day 5» once its own number was said. Two readings that disagree pick
-nothing: «2» over «2. Prices» and «1. Opening hours», «the second» over «Second floor» and «Prices».
+kids», or «level 2, the exam is on day 5» once its own number was said. A word without a number picks it only
+when no other title has that word: «knots» over «Knots-2» and «Knots for sailors» is neither. A number that
+counts is not an ordinal: «2 years» is not the «2nd year». Two readings that disagree pick nothing: «2» over
+«2. Prices» and «1. Opening hours», «the second» over «Second floor» and «Prices», «quero saber do primeiro»
+over «Reservas» and «Primeiros nós».
 
 A host that says nothing more gets the narrow side of each choice: no `asked`, so only the sections the reading
 cut; no `search_name`, so only an equal name, or in an answer the number or the code of one; a record with no

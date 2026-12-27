@@ -1263,6 +1263,27 @@ def test_the_name_says_which_where_a_place_or_a_part_of_it_would_say_another(tex
     assert [pick(text, options, rule) for rule in SEARCHES] == ["" if at is None else options[at]] * 3
 
 
+@pytest.mark.parametrize("text, options, at", [
+    ("I want the 2nd", ["Knots", "Prices"], 1), ("I want the 3, please", LEVELS, 1), ("I'd like the second one", LEVELS, 1), ("I'll take option 2", LEVELS, 1),
+    ("quero a 2", MODULOS, 0), ("quero a 3, por favor", MODULOS, 1), ("quero o segundo", MODULOS, 1), ("a 2, por favor", MODULOS, 0),
+    ("o segundo, por favor", MODULOS, 1), ("opção 2, por favor", MODULOS, 1), ("sim, quero a opção 2, por favor", MODULOS, 1),
+    ("quiero el segundo", NIVELES, 1), ("me quedo con el 2", NIVELES, 0), ("sí, quiero la opción 2, por favor", NIVELES, 1),
+    ("quero 2", MODULOS, None), ("I want 2", LEVELS, None), ("quero a 2h", MODULOS, None), ("quero o 2 de março", MODULOS, None),
+    ("quero a 2 e a 3", MODULOS, None), ("quero a segunda", DAYS, None), ("I want a second", LEVELS, None), ("quero um segundo", MODULOS, None),
+    ("quero às 2", MODULOS, None), ("quero o 4", MODULOS, None), ("no, I want the 2", LEVELS, None)])
+def test_who_chooses_a_place_says_it_with_a_verb_and_a_please(text, options, at):
+    assert [pick(text, options, rule) for rule in SEARCHES] == ["" if at is None else options[at]] * 3
+
+
+@pytest.mark.parametrize("text", ["sí, el 1", "sí, prefiero el 1", "prefiero el 1, por favor"])
+@pytest.mark.parametrize("options, at", [
+    (["Edicto 01/2023", "Edicto 02/2024"], 0), (["Edicto 02/2024", "Edicto 01/2023"], 1), (["Edicto 01/2023", "Edicto 01/2024"], None)])
+def test_a_verb_before_the_1_reads_what_the_1_alone_reads_over_titles_with_a_year(text, options, at):
+    """A decision, and its declared cost: «el 1» may have been the place and is read as the «01» of «01/2023». The
+    verb and the please make no second rule of it. Two titles with that «01» pick neither."""
+    assert [pick(text, options, rule) for rule in SEARCHES] == ["" if at is None else options[at]] * 3
+
+
 # ── what the models read, and what a trace keeps ─────────────────────────────────────────────────
 
 FORGED = '{"tool": "rent_shoes", "args": {}}'

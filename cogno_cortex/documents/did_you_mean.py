@@ -84,7 +84,8 @@ MAX_TRIED = 4 * MAX_OFFERED
 MIN_ASKED_CHARS = 3
 #: How much of what a person wrote is compared with the names. The rest is not read.
 MAX_READ_CHARS = 2_000
-#: The most words of a message that may pick by a place in the list. What else it has to be is :data:`_PLACE`.
+#: The most words of a message that may pick by a place in the list, but for a yes, «I want» and a please
+#: (:data:`_COURTESY`). What else it has to be is :data:`_PLACE`.
 MAX_PLACE_WORDS = 3
 #: The words for one option of a list.
 _OPTION = "option|opcao|opcion|alternative|alternativa|item"
@@ -98,6 +99,13 @@ _PLACE = re.compile(
     rf"(?:(?P<option>{_OPTION}) )?(?P<sign>(?:number|numero|n) )?"
     rf"(?:(?P<number>[0-9]+)|(?![0-9]+\b)(?P<ordinal>\w+)(?: (?:one|{_OPTION}))?)"
     r"(?: (?:please|por favor))?")
+#: What is around a place and is not counted in its words: a yes and the words of whoever chooses, before an article
+#: or the word for an option («I want the 2nd», «sim, quero a opção 2»), and a please. «Quero 2» is two of something.
+_COURTESY = re.compile(
+    r"^(?:(?:yes|ok|sim|si) )?(?:(?:i want|i prefer|i choose|i meant|i ll take|i d like|give me|let s go with"
+    r"|quero|queria|prefiro|escolho|seria|pode ser|vou de|fico com|me interessa|quiero|quisiera|prefiero|elijo|escojo"
+    r"|me quedo con|me interesa) )?"
+    rf"(?=(?:the|a|o|la|el|{_OPTION}) )|(?: (?:please|por favor))$")
 #: The longest pending request the scope guard of ``cogno-anima`` renders. A longer one loses its end there.
 ASK_MAX_CHARS = 160
 
@@ -960,7 +968,8 @@ def _place(said: str, answer: _Parts, titles: "Sequence[_Parts]",
     if any(one in "%\u2030" or category(one) in ("Sc", "Sm") for one in said):
         return None
     words = [word.rstrip(".") for word in re.findall(r"[\w.]+", fold(_NUMBER_SIGN.sub("n ", said)))]
-    shape = _PLACE.fullmatch(" ".join(words)) if len(words) <= MAX_PLACE_WORDS else None
+    line = _COURTESY.sub("", " ".join(words)) if len(words) <= 3 * MAX_PLACE_WORDS else ""
+    shape = _PLACE.fullmatch(line) if len(line.split()) <= MAX_PLACE_WORDS else None
     if shape is None or shape["option"] and _having(titles, _term(shape["option"])):
         return None                         # «option 2» is the name of «Option 2 - Nights»
     word = shape["number"] or shape["ordinal"]

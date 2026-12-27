@@ -18,7 +18,9 @@
   what the person wrote is quoted only through a `guard`. `offer_record`, `pending_offer` and `carry_offer` keep
   the names for the next message of the same reader, inside an `OfferLife` and while each of them may still be
   told; `picked` says in code which one was chosen, by its name or by a message that is only its
-  place in the list («2», «the 2nd»). A number that a title prints is part of its name and a code is read whole,
+  place in the list («2», «the 2nd»). An «I want» before an article or an option, and a please, may be around
+  that place («quero a 2, por favor»), so over titles numbered «01/2023» and «02/2024» «sí, prefiero el 1» picks
+  the first, as «sí, el 1» does. A number that a title prints is part of its name and a code is read whole,
   whatever the `search_name` drops: «level 1» is not «Level 12», and «yes, T4.18» is no yes to «T4.17 - Knots».
   What two names could mean picks neither: «knots» over «Knots-2» and «Knots for sailors». «2 years» is not the
   «2nd year», and in «quero saber do primeiro» the ordinal is not the word of «Primeiros nós».

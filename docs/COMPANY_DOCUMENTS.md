@@ -112,9 +112,11 @@ asker, inside `OfferLife`, and only while every name in it is still one of the n
 now: a document closed, kept back or deleted since the question reaches no prompt. `picked` says in code which
 name was chosen, if one was. A place in the list counts when it is all the message says, in at most
 `MAX_PLACE_WORDS` words: a number or an ordinal, with a yes, an article, the word for an option or a please, in
-English, Portuguese or Spanish («2», «option 2», «the 2nd», «a segunda», «la segunda»). In «2 kids», «2 pm ok» or
-«às 2» the number counts something else, and nothing is chosen. The executor reads a chosen section by its title,
-as this reader, and the store decides again.
+English, Portuguese or Spanish («2», «option 2», «the 2nd», «a segunda», «la segunda»). A please is not
+counted in the words, and neither is an «I want» before an article or an option («quero a 2, por favor»), so over
+titles numbered «01/2023» and «02/2024» «sí, prefiero el 1» picks the first, as «sí, el 1» does. In «2 kids»,
+«2 pm ok» or «às 2» the number counts something else, and nothing is chosen. The executor reads a chosen section
+by its title, as this reader, and the store decides again.
 
 A number that a title prints is part of its name, and a code is read whole, whatever `search_name` says of
 numbers. After a word of the titles a number is the title with both: over «Level 12» and «Level 2», «level 1»

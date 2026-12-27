@@ -9,13 +9,16 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import subprocess
 import sys
 import unicodedata
+from pathlib import Path
 
 import pytest
 from cogno_anima.security.prompt_guard import parses_as_tool_call
 
+from cogno_cortex.skills import doc_catalog
 from cogno_cortex.skills.doc_catalog import (
     MAX_DOC_CHARS,
     SUMMARY_CHARS,
@@ -181,8 +184,31 @@ async def test_a_source_that_fails_keeps_the_last_good_set(holds, error, caplog)
         assert KnowledgeCatalog(source=shelf).topics() == [], "no set was good yet"
     assert [(line.levelname, line.getMessage()) for line in caplog.records] == [
         ("WARNING", f"event=doc_catalog_source_failed error={error}")] * 5, "a line for each time it was asked"
+    assert not any(line.exc_info for line in caplog.records), "a traceback ends with the message of the error"
     shelf.holds = (RETURNS,)
     assert [entry.name for entry in catalog.topics()] == ["returns"]
+
+
+def test_the_one_line_of_the_module_is_in_the_catalogue_of_lines():
+    source = Path(doc_catalog.__file__).read_text(encoding="utf-8")
+    assert re.findall(r"\blog\.(\w+)\((.*)\)$", source, re.M) == [
+        ("warning", '"event=doc_catalog_source_failed error=%s", type(exc).__name__')], "one line, and its one value"
+    lines = (Path(__file__).parents[2] / "LOGGING.md").read_text(encoding="utf-8")
+    assert "`event=doc_catalog_source_failed error=<ExceptionType>`" in lines
+
+
+async def test_one_search_ranks_by_one_count_whatever_another_thread_counts():
+    shelf = Shelf(HOURS, RETURNS)
+
+    class Asked(list):
+        def __iter__(self):                     # another search, between two readings of this one
+            shelf.holds = (("repairs.md", "# Repairs"),)
+            with pytest.raises(StopIteration):
+                index.search("repairs").send(None)
+            return super().__iter__()
+
+    index = LexicalIndex(KnowledgeCatalog(source=shelf), lambda text: Asked(["nine"]) if text == "nine" else tokenizer(fold)(text))
+    assert await index.search("nine") == ["opening_hours"]
 
 
 def test_a_catalog_has_a_folder_or_a_source(write):

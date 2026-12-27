@@ -203,15 +203,14 @@ class LexicalIndex:
         #: Public, so that a caller can prove its own floor and this ranking share one definition.
         self.tokenize = tokenize
         self._catalog = catalog
-        self._topics: list[DocEntry] = []
-        self._doc_tokens: list[dict[str, int]] = []
-        self._df: dict[str, int] = {}
+        self._counted: "tuple[list[DocEntry], list[dict[str, int]], dict[str, int]]" = ([], [], {})
         self._count()
 
-    def _count(self) -> None:
-        topics = self._catalog.topics()
-        if topics == self._topics:              # the same entries, when nothing changed
-            return
+    def _count(self) -> "tuple[list[DocEntry], list[dict[str, int]], dict[str, int]]":
+        """The topics, the words of each and how many topics have a word: whole, whatever another thread counts."""
+        topics, counted = self._catalog.topics(), self._counted
+        if topics == counted[0]:                # the same entries, when nothing changed
+            return counted
         doc_tokens: list[dict[str, int]] = []
         df: dict[str, int] = {}
         for entry in topics:
@@ -221,22 +220,23 @@ class LexicalIndex:
             doc_tokens.append(counts)
             for tok in counts:
                 df[tok] = df.get(tok, 0) + 1
-        self._topics, self._doc_tokens, self._df = topics, doc_tokens, df
+        self._counted = topics, doc_tokens, df
+        return topics, doc_tokens, df
 
     async def search(self, query: str, k: int = 3) -> list[str]:
         """The ``k`` best topics that share a word with ``query``; ties in name order."""
-        self._count()
+        topics, doc_tokens, df = self._count()
         q = self.tokenize(query)
-        if not q or not self._topics:
+        if not q or not topics:
             return []
-        n_docs = len(self._topics)
+        n_docs = len(topics)
         scores: list[tuple[float, str]] = []
-        for entry, counts in zip(self._topics, self._doc_tokens):
+        for entry, counts in zip(topics, doc_tokens):
             score = 0.0
             for tok in q:
                 tf = counts.get(tok, 0)
                 if tf:
-                    idf = math.log(1.0 + n_docs / self._df[tok])
+                    idf = math.log(1.0 + n_docs / df[tok])
                     score += (1.0 + math.log(tf)) * idf
             if score > 0:
                 scores.append((score, entry.name))

@@ -49,7 +49,8 @@
   of topics a model reads (`format_topic_list`). The folder, the text fold and the tokenizer are
   parameters, and an empty folder argument is a `ValueError`, never the current directory. In the folder's
   place a `source` answers topics that change while the process runs: the same object is not parsed again,
-  and one that raises keeps the last good set, with the WARNING `doc_catalog_source_failed`. A topic is
+  and one that raises keeps the last good set, with the WARNING `doc_catalog_source_failed`. A search ranks by
+  one set, whatever another thread reads meanwhile. A topic is
   found by a key and never by a path; no text of a file is logged; the list passes `sanitize_untrusted` with the
   turn's tool names, each line and then all of them, so a file cannot take another topic out of it.
   Wiring: `docs/HOST_INTEGRATION.md` § 10.

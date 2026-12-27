@@ -112,12 +112,27 @@ asker, inside `OfferLife`, and only while every name in it is still one of the n
 now: a document closed, kept back or deleted since the question reaches no prompt. `picked` says in code which
 name was chosen, if one was. A place in the list counts when it is all the message says, in at most
 `MAX_PLACE_WORDS` words: a number or an ordinal, with a yes, an article, the word for an option or a please, in
-English, Portuguese or Spanish («2», «option 2», «the 2nd», «a segunda», «la segunda»). In «2 kids», «2 pm ok» or
-«às 2» the number counts something else, and nothing is chosen. The executor reads a chosen section by its title,
-as this reader, and the store decides again.
+English, Portuguese or Spanish («2», «option 2», «the 2nd», «a segunda», «la segunda»). A please is not
+counted in the words, and neither is an «I want» before an article or an option («quero a 2, por favor»), so over
+titles numbered «01/2023» and «02/2024» «sí, prefiero el 1» picks the first, as «sí, el 1» does. In «2 kids»,
+«2 pm ok» or «às 2» the number counts something else, and nothing is chosen. The executor reads a chosen section
+by its title, as this reader, and the store decides again.
+
+A number that a title prints is part of its name, and a code is read whole, whatever `search_name` says of
+numbers. After a word of the titles a number is the title with both: over «Level 12» and «Level 2», «level 1»
+is neither. Over «T4.17 - Knots», «T4.18» picks nothing, with a yes or without one, and «4.17» picks it. Such a
+number is worth more than a place: over «Level 2 - Knots» and «Level 3 - Knots», «the 2» is the first and «the
+second» is the second, while «2» alone and «option 2» are the place in what was shown. A title with a number is
+picked by its name only when the numbers of the answer are true of it, but for those of something else: «2
+kids», or «level 2, the exam is on day 5» once its own number was said. A word without a number picks it only
+when no other title has that word: «knots» over «Knots-2» and «Knots for sailors» is neither. A number that
+counts is not an ordinal: «2 years» is not the «2nd year». Two readings that disagree pick nothing: «2» over
+«2. Prices» and «1. Opening hours», «the second» over «Second floor» and «Prices», «quero saber do primeiro»
+over «Reservas» and «Primeiros nós».
 
 A host that says nothing more gets the narrow side of each choice: no `asked`, so only the sections the reading
-cut; no `search_name`, so only an equal name; a record with no asker, or of another, is dropped; an offer ends.
+cut; no `search_name`, so only an equal name, or in an answer the number or the code of one; a record with no
+asker, or of another, is dropped; an offer ends.
 `withheld` is the one to write with care: `every_name_may_be_offered` is right only where no document has a name
 that says too much. The asker of a record is a reader and not a person: two people of one role have one
 `asker_key`, so keep the record with the conversation the question was asked in, never by role.

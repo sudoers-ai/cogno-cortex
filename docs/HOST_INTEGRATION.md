@@ -313,6 +313,12 @@ listing = format_topic_list(catalog.topics(), tool_names=turn_tool_names)
 - **The folder is yours, and it is read once.** A folder that does not exist is an empty catalog, with
   no line in the log: check `catalog.topics()` at start-up. An empty setting, `None` or a file is a
   `ValueError`. An edited file is seen at the next start.
+- **Topics that change while the process runs** come from a `source` in the folder's place:
+  `KnowledgeCatalog(source=my_source)`, a callable that answers the files there are now as
+  `(file name, text)`. It is asked on every `topics()` and `read()`: answer the very same object until a file
+  changes, and nothing is parsed or counted again. While it raises, the last good set stays, with a WARNING at
+  each call. Watching the folder, and how much of it is read, is yours. `read` answers `None` for a topic that
+  left after the index found it.
 - **One fold.** `my_fold` is the function your application already compares text with. The same
   callable folds the files and the question.
 - **`format_topic_list` passes the prompt guard; a `DocEntry` does not.** Whoever writes a `title` or a
@@ -442,6 +448,10 @@ if pending:
    `carry_offer(pending, life=LIFE, consumed=False)`.
 8. A pick opens nothing. The executor asks `consult_documents` for the section, as this reader, and the store
    decides again.
+9. Titles with numbers («Level 2 - Knots», «T4.17 - Ropes») ask nothing more of you. `picked` reads the numbers
+   and the codes itself: the name your `search_name` is sure of is refused when the answer gives it another
+   number. When your rule is sure of none and the answer has no number, it is called once more, with the same
+   ids and each title without its numbers: «ropes» is «T4.17 - Ropes», when no other title has that word.
 
 ## 13. A company's Google account (extra `web`)
 

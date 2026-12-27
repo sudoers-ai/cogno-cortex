@@ -5,9 +5,10 @@ quotes a topic): a handful of curated markdown files that a business or a produc
 agent, found by name or by a question. For documents people upload, with owners, readers and
 passages, use :mod:`cogno_cortex.skills.consult_documents`.
 
-* :class:`KnowledgeCatalog` — one topic per ``*.md`` of the folder YOU give. **Closed**: a topic is
-  addressed by its name from a fixed set, there is no path in the interface, and so no name a model
-  invents can reach a file outside the folder.
+* :class:`KnowledgeCatalog` — one topic per ``*.md`` of the folder YOU give, or per text of a source of
+  yours, when the topics change while the process runs. **Closed**: a topic is addressed by its name
+  from a fixed set, there is no path in the interface, and so no name a model invents can reach a file
+  outside the folder.
 * :class:`KnowledgeIndex` — the port that ranks topics for a free text, and answers with their NAMES.
   :class:`LexicalIndex` is the one that ships: pure Python, deterministic, TF-IDF. An embedding one is
   an option, never an obligation (``cogno_engram.EngramIndex`` satisfies this port).
@@ -20,16 +21,18 @@ by one function, usually one your application already has, and a second one here
 it in silence. ``cogno_engram.textfold.fold`` is a good one; ``str.casefold`` is enough for a
 language with no accents.
 
-**A document's text is somebody else's text.** Nothing here logs, in any case. The list that
-:func:`format_topic_list` renders passes the library's guard
-(:func:`cogno_anima.security.prompt_guard.sanitize_untrusted`). ``DocEntry`` carries the text as it
-is in the file: whoever puts a title or a content in a prompt passes it through that same guard.
+**A document's text is somebody else's text.** It never reaches a log: the one line there is carries
+the class of an error of your source and nothing else. The list that :func:`format_topic_list` renders
+passes the library's guard (:func:`cogno_anima.security.prompt_guard.sanitize_untrusted`).
+``DocEntry`` carries the text as it is in the file: whoever puts a title or a content in a prompt
+passes it through that same guard.
 
 Needs no extra.
 """
 
 from __future__ import annotations
 
+import logging
 import math
 import os
 import re
@@ -40,9 +43,11 @@ from typing import Callable, Iterable, Optional, Protocol, Sequence, Union, runt
 from cogno_anima.security.prompt_guard import sanitize_untrusted
 
 __all__ = [
-    "MAX_DOC_CHARS", "SUMMARY_CHARS", "TOPICS_HEADER", "DocEntry", "KnowledgeCatalog",
+    "MAX_DOC_CHARS", "SUMMARY_CHARS", "TOPICS_HEADER", "DocEntry", "DocSource", "KnowledgeCatalog",
     "KnowledgeIndex", "LexicalIndex", "doc_key", "format_topic_list", "tokenizer",
 ]
+
+log = logging.getLogger(__name__)
 
 #: The most of one file that is kept. A curated topic is short, but a size is never trusted: the
 #: content ends up in a prompt.
@@ -52,6 +57,10 @@ SUMMARY_CHARS = 110
 #: The line above the topics. It names no tool: the list may be rendered in a prompt that has none,
 #: and an instruction to call a tool that does not exist is a hallucination handed out on purpose.
 TOPICS_HEADER = "Available topics (ask for one of these by name):"
+
+#: Answers the files there are NOW, each as ``(file name, text)``. The very same object as the last time
+#: says that nothing changed.
+DocSource = Callable[[], "Iterable[tuple[str, str]]"]
 
 _WORD = re.compile(r"[a-z0-9]{2,}")
 
@@ -92,8 +101,29 @@ class KnowledgeIndex(Protocol):
     async def search(self, query: str, k: int = 3) -> list[str]: ...
 
 
+def _entries(texts: "Iterable[tuple[str, str]]", max_chars: int) -> "dict[str, DocEntry]":
+    """The topics of a set of files, by key, in the order they came."""
+    docs: "dict[str, DocEntry]" = {}
+    for file, text in texts:
+        stem = Path(file).stem
+        content = text.strip()[:max_chars]
+        title, summary = stem, ""
+        for line in content.splitlines():
+            line = line.strip()
+            if not title or title == stem:
+                if line.startswith("#"):
+                    title = line.lstrip("# ").strip()
+                    continue
+            if line and not line.startswith("#"):
+                summary = line
+                break
+        key = doc_key(stem)
+        docs[key] = DocEntry(name=key, title=title, summary=summary, content=content)
+    return docs
+
+
 class KnowledgeCatalog:
-    """The closed set of topics of one folder, read once, when it is built.
+    """The closed set of topics of one folder, read once, when it is built; or of a ``source``.
 
     The title of a topic is its first markdown heading (or the file's stem) and its summary the first
     line of prose. A folder that does not exist is an EMPTY catalog, not an error; check
@@ -103,45 +133,54 @@ class KnowledgeCatalog:
     NO folder is a ``ValueError``: ``None``, an empty text (a setting nobody filled) or a path that is
     a file. To the file system an empty path is the folder the process was started in, and every
     markdown file there would become a topic. ``Path("")`` cannot be told from ``Path(".")``, so hand
-    over the setting as it was read and not wrapped in a ``Path``."""
+    over the setting as it was read and not wrapped in a ``Path``.
 
-    def __init__(self, docs_dir: "Union[str, os.PathLike[str]]", *,
-                 max_chars: int = MAX_DOC_CHARS) -> None:
+    ``source`` (:data:`DocSource`) stands in the folder's place, for topics that change while the process
+    runs. It is asked on every :meth:`topics` and :meth:`read`, so it has to be cheap: keep the set and
+    answer the same object until a file changes, and nothing is parsed again. One that raises, or whose
+    set cannot be read, keeps the last good set (an empty one, the first time), with a WARNING. Watching a
+    folder, and how much of it is read, is yours. Whoever puts a list and a text in one prompt takes both
+    from ONE :meth:`topics`: the next call may answer newer texts."""
+
+    def __init__(self, docs_dir: "Union[str, os.PathLike[str], None]" = None, *,
+                 source: "Optional[DocSource]" = None, max_chars: int = MAX_DOC_CHARS) -> None:
+        self._source, self._max_chars = source, max_chars
+        self._docs: "dict[str, DocEntry]" = {}
+        self._made_of: object = object()        # the set the topics are of; no source answers this one
+        if source is not None:
+            if docs_dir is not None:
+                raise ValueError("give docs_dir or a source, not both")
+            if not callable(source):
+                raise TypeError("source is a callable that answers the files")
+            self._now()
+            return
         if docs_dir is None or not os.fspath(docs_dir):
             raise ValueError("docs_dir is empty: give the folder of the topics")
-        self._dir = Path(docs_dir)
-        if self._dir.exists() and not self._dir.is_dir():
+        folder = Path(docs_dir)
+        if folder.exists() and not folder.is_dir():
             raise ValueError("docs_dir is not a folder")
-        self._max_chars = max_chars
-        self._docs: dict[str, DocEntry] = {}
-        self._load()
+        if folder.exists():
+            self._docs = _entries(((path.name, path.read_text(encoding="utf-8"))
+                                   for path in sorted(folder.glob("*.md"))), max_chars)
 
-    def _load(self) -> None:
-        if not self._dir.exists():
-            return
-        for path in sorted(self._dir.glob("*.md")):
-            content = path.read_text(encoding="utf-8").strip()[:self._max_chars]
-            title, summary = path.stem, ""
-            for line in content.splitlines():
-                line = line.strip()
-                if not title or title == path.stem:
-                    if line.startswith("#"):
-                        title = line.lstrip("# ").strip()
-                        continue
-                if line and not line.startswith("#"):
-                    summary = line
-                    break
-            key = doc_key(path.stem)
-            self._docs[key] = DocEntry(name=key, title=title, summary=summary, content=content)
+    def _now(self) -> "dict[str, DocEntry]":
+        if self._source is not None:
+            try:
+                texts = self._source()
+                if texts is not self._made_of:
+                    self._docs, self._made_of = _entries(texts, self._max_chars), texts
+            except Exception as exc:  # noqa: BLE001 — the source is the host's: a broken one changes nothing
+                log.warning("event=doc_catalog_source_failed error=%s", type(exc).__name__)
+        return self._docs
 
     def topics(self) -> list[DocEntry]:
         """Every topic, in file order."""
-        return list(self._docs.values())
+        return list(self._now().values())
 
     def read(self, name: str) -> Optional[DocEntry]:
         """The topic with this name, or ``None``. A closed lookup: the name is a key and never a
         path. ``opening-hours`` and ``Opening_Hours`` are the same topic (:func:`doc_key`)."""
-        return self._docs.get(doc_key(name))
+        return self._now().get(doc_key(name))
 
 
 class LexicalIndex:
@@ -155,40 +194,52 @@ class LexicalIndex:
     because the choice moves the ranking: folding plurals into singulars, say, helps some questions
     and hurts others, and which ones is a measurement over your own topics. If you apply a floor over
     the results, count its words with the SAME callable, :attr:`tokenize`.
+
+    The words are counted when the index is built, and again only when the catalog answers other topics.
     """
 
     def __init__(self, catalog: KnowledgeCatalog,
                  tokenize: "Callable[[str], list[str]]") -> None:
         #: Public, so that a caller can prove its own floor and this ranking share one definition.
         self.tokenize = tokenize
-        self._names: list[str] = []
-        self._doc_tokens: list[dict[str, int]] = []
-        self._df: dict[str, int] = {}
-        for entry in catalog.topics():
+        self._catalog = catalog
+        self._counted: "tuple[list[DocEntry], list[dict[str, int]], dict[str, int]]" = ([], [], {})
+        self._count()
+
+    def _count(self) -> "tuple[list[DocEntry], list[dict[str, int]], dict[str, int]]":
+        """The topics, the words of each and how many topics have a word: whole, whatever another thread counts."""
+        topics, counted = self._catalog.topics(), self._counted
+        if topics == counted[0]:                # the same entries, when nothing changed
+            return counted
+        doc_tokens: list[dict[str, int]] = []
+        df: dict[str, int] = {}
+        for entry in topics:
             counts: dict[str, int] = {}
             for tok in self.tokenize(entry.title) * 3 + self.tokenize(entry.content):
                 counts[tok] = counts.get(tok, 0) + 1
-            self._names.append(entry.name)
-            self._doc_tokens.append(counts)
+            doc_tokens.append(counts)
             for tok in counts:
-                self._df[tok] = self._df.get(tok, 0) + 1
+                df[tok] = df.get(tok, 0) + 1
+        self._counted = topics, doc_tokens, df
+        return topics, doc_tokens, df
 
     async def search(self, query: str, k: int = 3) -> list[str]:
         """The ``k`` best topics that share a word with ``query``; ties in name order."""
+        topics, doc_tokens, df = self._count()
         q = self.tokenize(query)
-        if not q or not self._names:
+        if not q or not topics:
             return []
-        n_docs = len(self._names)
+        n_docs = len(topics)
         scores: list[tuple[float, str]] = []
-        for name, counts in zip(self._names, self._doc_tokens):
+        for entry, counts in zip(topics, doc_tokens):
             score = 0.0
             for tok in q:
                 tf = counts.get(tok, 0)
                 if tf:
-                    idf = math.log(1.0 + n_docs / self._df[tok])
+                    idf = math.log(1.0 + n_docs / df[tok])
                     score += (1.0 + math.log(tf)) * idf
             if score > 0:
-                scores.append((score, name))
+                scores.append((score, entry.name))
         scores.sort(key=lambda pair: (-pair[0], pair[1]))
         return [name for _, name in scores[:k]]
 

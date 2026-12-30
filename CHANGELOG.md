@@ -140,6 +140,11 @@
 - **The grades of a course that changes while it is read** (`cogno_cortex.google`). A submission that Google gives
   again on the next page is counted once. An assignment deleted after they were listed is `google_unavailable`,
   for whoever asks to try again: it was `course_not_found`, and the course is there.
+- **A short answer to «did you mean?» is read with the courtesy around it** (`cogno_cortex.documents.did_you_mean`).
+  «A segunda, obrigado», «I think the 2nd» and «me manda a 2» picked nothing in `picked`, and a host asked a model.
+  The words that greet, doubt, ask and thank are not counted now, in English, Portuguese and Spanish, and «section»
+  and «part» are words for an option («the second section»). A thank-you alone still chooses nothing, and «it's the
+  1» is not the 1 of «Plan 1,200».
 - **A destructive skill is a skill that writes.** `SkillManifest` sets `mutating` with `destructive`,
   on every assignment, and holds both as a `bool` of which only `False` itself is `False`. A skill
   declared `destructive` and nothing else was classified as a read: its confirmed call was missing from

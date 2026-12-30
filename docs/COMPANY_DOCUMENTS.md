@@ -118,6 +118,12 @@ titles numbered «01/2023» and «02/2024» «sí, prefiero el 1» picks the fir
 «2 pm ok» or «às 2» the number counts something else, and nothing is chosen. The executor reads a chosen section
 by its title, as this reader, and the store decides again.
 
+A greeting, a doubt and a thank-you are not counted either («hmm, I think the 2nd», «a segunda, obrigado»), nor is
+«tell me about» or «é» before an article or an option; alone, none of them chooses. With one of them around it,
+«the 1» is a title only when the title prints a whole 1, and not the 1 of «1,200» or «1st». «Section» and «part»
+are words for an option («a segunda seção», «part 2»), but not when a title has that word, and «section 2» picks
+nothing when another title prints a 2.
+
 A number that a title prints is part of its name, and a code is read whole, whatever `search_name` says of
 numbers. After a word of the titles a number is the title with both: over «Level 12» and «Level 2», «level 1»
 is neither. Over «T4.17 - Knots», «T4.18» picks nothing, with a yes or without one, and «4.17» picks it. Such a

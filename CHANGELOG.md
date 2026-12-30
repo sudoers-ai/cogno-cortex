@@ -137,6 +137,9 @@
 
 ### Fixed
 
+- **The grades of a course that changes while it is read** (`cogno_cortex.google`). A submission that Google gives
+  again on the next page is counted once. An assignment deleted after they were listed is `google_unavailable`,
+  for whoever asks to try again: it was `course_not_found`, and the course is there.
 - **A destructive skill is a skill that writes.** `SkillManifest` sets `mutating` with `destructive`,
   on every assignment, and holds both as a `bool` of which only `False` itself is `False`. A skill
   declared `destructive` and nothing else was classified as a read: its confirmed call was missing from

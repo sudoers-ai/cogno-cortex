@@ -237,8 +237,7 @@ async def read_grades(google: GoogleClient, access: WorkspaceAccess, page: Page,
     for id_ in chosen:
         if listing.full and not every:
             break
-        rows = await google.read_all(f"{path}/courseWork/{quote(id_, safe='')}/studentSubmissions",
-                                     "studentSubmissions")
+        rows = await _submissions(google, f"{path}/courseWork/{quote(id_, safe='')}/studentSubmissions")
         if every:
             listing.next_title()
         else:
@@ -252,6 +251,17 @@ async def read_grades(google: GoogleClient, access: WorkspaceAccess, page: Page,
                 listing.add(_grade_row(page, roster, user_id, row))
     head = page.say("grades_head", course=course.label, assignments=len(chosen), count=count)
     return Answer(OK, count, page.listed(head, listing, len(chosen) + count, "grades_more"))
+
+
+async def _submissions(google: GoogleClient, path: str) -> "list[Mapping[str, Any]]":
+    """The submissions of one assignment, each of them once: a list that changes while it is read gives a row
+    again on its next page. Google says 404 for an assignment deleted after they were listed. The course is
+    there, so that is no «course not found»: whoever asks again gets the answer."""
+    try:
+        rows = await google.read_all(path, "studentSubmissions")
+    except GoogleError as failed:
+        raise GoogleError(GOOGLE_UNAVAILABLE if failed.code == COURSE_NOT_FOUND else failed.code) from None
+    return list({plain(row.get("id")) or place: row for place, row in enumerate(rows)}.values())
 
 
 def _title_row(page: Page, row: "Mapping[str, Any]") -> str:

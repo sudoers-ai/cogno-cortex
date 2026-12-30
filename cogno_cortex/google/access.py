@@ -10,7 +10,7 @@ because the machine's own is nobody's.
 from __future__ import annotations
 
 import re
-from collections.abc import Awaitable, Callable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, tzinfo
 from typing import Any, Optional, Union
@@ -122,7 +122,10 @@ class WorkspaceAccess:
     * ``every_matching_student``: UNSAFE. A name that fits two students asks which one, and nobody's grades
       are read. ``True``, and nothing else, reads the grades of each student that fits.
     * ``announcement_days_in_utc``: an announcement is dated in ``zone``. ``True`` keeps Google's UTC day,
-      which near midnight is another one."""
+      which near midnight is another one.
+    * ``every_assignment_read``: an answer that is full asks Google for the grades of no other assignment.
+      ``True``, and nothing else, asks for those of every one: all are named, every submission is counted, and
+      only the grades that have no room are left out. Who reads them does not change."""
 
     company_id: str
     role: Optional[str]
@@ -145,6 +148,7 @@ class WorkspaceAccess:
     records: "list[Any]" = field(default_factory=list, repr=False)
     every_matching_student: bool = False
     announcement_days_in_utc: bool = False
+    every_assignment_read: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.zone, tzinfo):
@@ -200,13 +204,19 @@ class Answer:
 
 class Listing:
     """Rows as they come, until there are ``most`` of them or ``max_chars`` in all. The first that has no room
-    closes it, so what is ``kept`` is always a beginning, and ``left`` counts the others."""
+    closes it, so what is ``kept`` is always a beginning, and ``left`` counts the others.
 
-    def __init__(self, most: int, max_chars: int) -> None:
+    ``titles`` are lines that stand among the rows and are none (:meth:`next_title`). Their characters are set
+    aside first, so that no row takes the room of a title. When the titles alone are more than ``max_chars``,
+    there is no room for a row: it could stand under the title of others."""
+
+    def __init__(self, most: int, max_chars: int, titles: "Sequence[str]" = ()) -> None:
         self.kept: "list[str]" = []
         self.left = 0
-        self.full = False
-        self._most, self._room = most, max_chars
+        self._most = most
+        self._titles, self._title_room = iter(titles), max_chars
+        self._room = max_chars - sum(map(len, titles))
+        self.full = self._room < 0
 
     def add(self, row: str) -> None:
         self._room -= len(row)
@@ -216,6 +226,16 @@ class Listing:
             return
         self.kept.append(row)
         self.full = len(self.kept) >= self._most or not self._room
+
+    def next_title(self) -> None:
+        """The next of the ``titles`` has its place here, though the rows be over."""
+        title = next(self._titles)
+        self._title_room -= len(title)
+        if self._title_room < 0:
+            self.left += 1
+            return
+        self.kept.append(title)
+        self._most += 1
 
 
 class Page:
@@ -256,9 +276,9 @@ class Page:
         word is then read in the time of any other as long as it."""
         return sanitize_untrusted(_CALL_KEY.sub('"tool ', text), self._tools)
 
-    def listing(self, most: int = 0) -> Listing:
+    def listing(self, most: int = 0, titles: "Sequence[str]" = ()) -> Listing:
         """An empty list with the limits of an answer, or for ``most`` names."""
-        return Listing(most or self.limits.max_rows, self.limits.max_answer_chars)
+        return Listing(most or self.limits.max_rows, self.limits.max_answer_chars, titles)
 
     def names(self, labels: "Iterable[str]") -> str:
         """Labels already shown, as one list inside a sentence."""
@@ -279,6 +299,10 @@ class Page:
         listing = self.listing()
         for row in rows:
             listing.add(row)
+        return self.listed(head, listing, total, more, *after)
+
+    def listed(self, head: str, listing: Listing, total: int, more: str, *after: str) -> str:
+        """The same for rows that are in a :class:`Listing` already, its titles among them."""
         out = [head, *listing.kept]
         if total > len(listing.kept):
             self.whole = False

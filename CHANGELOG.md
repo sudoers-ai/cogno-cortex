@@ -87,6 +87,12 @@
   zone, the connection, the rule for names and every text are arguments: a table of texts with one missing does
   not build. A result is `ok` only when it holds everything that was asked for, and `partial` otherwise.
   Contract: `docs/GOOGLE_ACCOUNT.md`; wiring: `docs/HOST_INTEGRATION.md` § 13.
+- **`WorkspaceAccess(every_assignment_read=True)`** (`cogno_cortex.google`): a course larger than an answer is
+  counted whole and each of its assignments is named. By default Google is asked for no other assignment once the
+  answer is full, so the number in `grades_head` is of what was read. With the option an assignment is no row,
+  `grades_more` is how many submissions are not listed, and the titles have their room in `max_answer_chars` before
+  the grades. The limits and who reads what stay the same. A call makes one list of requests for each assignment.
+  `docs/GOOGLE_ACCOUNT.md`, «The grades of a large course».
 
 ### Changed (stricter: read this before upgrading)
 - **`documents_for_turn(withheld=…)`** and **`DocumentsAccess.suggestible`**: the documents whose name may not be

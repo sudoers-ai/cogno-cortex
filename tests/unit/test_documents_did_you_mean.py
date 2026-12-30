@@ -1288,13 +1288,13 @@ def test_a_verb_before_the_1_reads_what_the_1_alone_reads_over_titles_with_a_yea
 
 #: Words that choose nothing, before a place and after one; and the words of whoever asks for something, which are
 #: read only before an article: «manda 2» asks for two of something.
-BEFORE = ("sure", "well", "hi", "hello", "ah", "hum", "hmm", "maybe", "I think", "I think it's", "I guess",
-          "claro", "isso", "então", "bom", "bem", "oi", "olá", "talvez", "acho que", "acho que é", "creio que", "penso que",
-          "entonces", "bueno", "hola", "quizá", "quizás", "creo que", "creo que es")
-ASKING = ("so", "it's", "its", "I would like", "tell me about", "show me", "could you send", "let's see",
-          "é", "eu", "gostaria", "gostaria de ver", "manda", "me manda", "me fala", "me fala sobre", "me mostra", "quero ver",
+BEFORE = ("sure", "well", "hi", "hello", "ah", "hum", "hmm", "maybe", "I think", "I guess",
+          "claro", "isso", "então", "bom", "bem", "oi", "olá", "talvez", "acho que", "creio que", "penso que",
+          "entonces", "bueno", "hola", "quizá", "quizás", "creo que")
+ASKING = ("so", "it's", "its", "I think it's", "I would like", "tell me about", "show me", "could you send", "let's see",
+          "é", "acho que é", "eu", "gostaria", "gostaria de ver", "manda", "me manda", "me fala", "me fala sobre", "me mostra", "quero ver",
           "quero saber", "quero saber sobre", "vou querer",
-          "es", "yo", "quisiera ver", "muéstrame", "háblame de", "quiero saber", "quiero saber sobre")
+          "es", "creo que es", "yo", "quisiera ver", "muéstrame", "háblame de", "quiero saber", "quiero saber sobre")
 AFTER = ("thanks", "thank you", "then", "on the list", "obrigado", "obrigada", "obg", "valeu", "vlw", "pf", "pfv", "mesmo", "então",
          "da lista", "que você falou", "que você disse", "gracias", "entonces", "de la lista")
 SECTIONS = ("section", "part", "seção", "parte", "sección")
@@ -1313,7 +1313,7 @@ def test_a_greeting_and_a_doubt_before_a_place_are_not_counted(word):
 
 @pytest.mark.parametrize("word", ASKING)
 def test_who_asks_for_a_place_says_an_article_or_a_number_counts_something(word):
-    for place in ("the second one", "a 2", "la segunda", "opção 2"):
+    for place in ("the second one", "a 2", "la segunda", "opção 2", "número 2", "nº 2", "number 2"):
         picks(f"{word} {place}", THREE, 1)
     for text in (word, f"{word} 2", f"{word} segunda", f"{word} a second"):
         picks(text, THREE, None)
@@ -1326,6 +1326,12 @@ def test_a_thank_you_after_a_place_is_not_counted_and_alone_it_chooses_nothing(w
     for text in (word, f"ok, {word}", f"2 kids, {word}", f"às 2, {word}", f"a second, {word}", f"na segunda, {word}"):
         picks(text, THREE, None)
     picks(word, ["Knots"], None)
+
+
+def test_a_message_of_more_than_nine_words_picks_by_no_place():
+    picks("Oi! Acho que quero ver a 2, por favor", THREE, 1)
+    picks("Oi, bem, acho que eu quero ver a 2, por favor", THREE, None)
+    picks(", ".join(["oi"] * 9 + ["a 2"]), THREE, None)
 
 
 @pytest.mark.parametrize("word", SECTIONS)

@@ -102,21 +102,21 @@ _PLACE = re.compile(
     rf"(?:(?P<number>[0-9]+)|(?![0-9]+\b)(?P<ordinal>\w+)(?: (?:one|{_LISTED}|(?P<section>{_SECTION})))?)"
     r"(?: (?:please|por favor))?")
 #: What is around a place and is not counted in its words, at both ends: a yes, a greeting and a doubt («hmm, I think
-#: the 2nd»); the words of whoever chooses, before an article or the word for an option («eu quero a opção 2»); and a
-#: please, a thank-you and «of the list». «Quero 2» is two of something, «é segunda» is Monday, and «só 2» is only two.
-#: What a group holds leaves a doubt about a number (:func:`_place`).
+#: the 2nd»); the words of whoever chooses, before an article, a «number» or the word for an option («eu quero a
+#: opção 2»); and a please, a thank-you and «of the list». «Quero 2» is two of something, «é segunda» is Monday, and
+#: «só 2» is only two. What a group holds leaves a doubt about a number (:func:`_place`).
 _COURTESY = re.compile(
     r"^(?:(?:yes|ok|sim|si"
-    r"|(sure|well|hi|hello|ah|hum|hmm|maybe|i think(?: it s)?|i guess"
-    r"|claro|isso|entao|bom|bem|oi|ola|talvez|acho que(?: e)?|creio que|penso que"
-    r"|entonces|bueno|hola|quizas?|creo que(?: es)?)) )*"
+    r"|(sure|well|hi|hello|ah|hum|hmm|maybe|i think|i guess"
+    r"|claro|isso|entao|bom|bem|oi|ola|talvez|acho que|creio que|penso que"
+    r"|entonces|bueno|hola|quizas?|creo que)) )*"
     r"(?:(?:(?:i want|i prefer|i choose|i meant|i ll take|i d like|give me|let s go with"
     r"|quero|queria|prefiro|escolho|seria|pode ser|vou de|fico com|me interessa|quiero|quisiera|prefiero|elijo|escojo"
     r"|me quedo con|me interesa"
     r"|(so|it s|its|i would like|tell me about|show me|could you send|let s see"
     r"|e|eu|gostaria(?: de ver)?|(?:me )?manda|me fala(?: sobre)?|me mostra|quero (?:ver|saber(?: sobre)?)|vou querer"
     r"|es|yo|quisiera ver|muestrame|hablame de|quiero saber(?: sobre)?)) )+"
-    rf"(?=(?:the|a|o|la|el|{_OPTION}) ))?"
+    rf"(?=(?:the|a|o|la|el|number|numero|n|{_OPTION}) ))?"
     r"|(?: (?:please|por favor"
     r"|(thanks|thank you|then|on the list"
     r"|obrigad[oa]|obg|valeu|vlw|pfv?|mesmo|entao|da lista|que voce (?:falou|disse)"

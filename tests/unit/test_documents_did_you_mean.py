@@ -1284,6 +1284,97 @@ def test_a_verb_before_the_1_reads_what_the_1_alone_reads_over_titles_with_a_yea
     assert [pick(text, options, rule) for rule in SEARCHES] == ["" if at is None else options[at]] * 3
 
 
+# ── the answer, with courtesy around it ──────────────────────────────────────────────────────────
+
+#: Words that choose nothing, before a place and after one; and the words of whoever asks for something, which are
+#: read only before an article: «manda 2» asks for two of something.
+BEFORE = ("sure", "well", "hi", "hello", "ah", "hum", "hmm", "maybe", "I think", "I guess",
+          "claro", "isso", "então", "bom", "bem", "oi", "olá", "talvez", "acho que", "creio que", "penso que",
+          "entonces", "bueno", "hola", "quizá", "quizás", "creo que")
+ASKING = ("so", "it's", "its", "I think it's", "I would like", "tell me about", "show me", "could you send", "let's see",
+          "é", "acho que é", "eu", "gostaria", "gostaria de ver", "manda", "me manda", "me fala", "me fala sobre", "me mostra", "quero ver",
+          "quero saber", "quero saber sobre", "vou querer",
+          "es", "creo que es", "yo", "quisiera ver", "muéstrame", "háblame de", "quiero saber", "quiero saber sobre")
+AFTER = ("thanks", "thank you", "then", "on the list", "obrigado", "obrigada", "obg", "valeu", "vlw", "pf", "pfv", "mesmo", "então",
+         "da lista", "que você falou", "que você disse", "gracias", "entonces", "de la lista")
+SECTIONS = ("section", "part", "seção", "parte", "sección")
+
+
+def picks(text, options, at):
+    assert [pick(text, options, rule) for rule in SEARCHES] == ["" if at is None else options[at]] * 3, text
+
+
+@pytest.mark.parametrize("word", BEFORE)
+def test_a_greeting_and_a_doubt_before_a_place_are_not_counted(word):
+    for place in ("2", "a segunda", "the 2nd", "la opción 2, por favor"):
+        picks(f"{word}, {place}", THREE, 1)
+    picks(word, THREE, None)
+
+
+@pytest.mark.parametrize("word", ASKING)
+def test_who_asks_for_a_place_says_an_article_or_a_number_counts_something(word):
+    for place in ("the second one", "a 2", "la segunda", "opção 2", "número 2", "nº 2", "number 2"):
+        picks(f"{word} {place}", THREE, 1)
+    for text in (word, f"{word} 2", f"{word} segunda", f"{word} a second"):
+        picks(text, THREE, None)
+
+
+@pytest.mark.parametrize("word", AFTER)
+def test_a_thank_you_after_a_place_is_not_counted_and_alone_it_chooses_nothing(word):
+    for place in ("2", "a segunda", "the 2nd", "sí, la opción 2"):
+        picks(f"{place}, {word}", THREE, 1)
+    for text in (word, f"ok, {word}", f"2 kids, {word}", f"às 2, {word}", f"a second, {word}", f"na segunda, {word}"):
+        picks(text, THREE, None)
+    picks(word, ["Knots"], None)
+
+
+def test_a_message_of_more_than_nine_words_picks_by_no_place():
+    picks("Oi! Acho que quero ver a 2, por favor", THREE, 1)
+    picks("Oi, bem, acho que eu quero ver a 2, por favor", THREE, None)
+    picks(", ".join(["oi"] * 9 + ["a 2"]), THREE, None)
+
+
+@pytest.mark.parametrize("word", SECTIONS)
+def test_a_section_is_an_option_unless_it_has_a_name_or_a_number_of_its_own(word):
+    for text in (f"the second {word}", f"a segunda {word}, obrigado", f"{word} 2", f"quero a {word} 2"):
+        picks(text, THREE, 1)
+    for text in (f"2 {word}", f"a second {word}", f"{word}", f"{word} 9", f"no, the second {word}"):
+        picks(text, THREE, None)
+    picks(f"{word} 2", LEVELS, None)                                    # the second one, or «Level 2»?
+    picks(f"{word} 2", ["Knots", "Level 2"], 1)
+    own = [f"{word} 2 - Ropes", f"{word} 1 - Knots"]
+    picks(f"the second {word}", own, None)
+    picks(f"{word} 2", own, 0)
+    assert pick(f"Knots, {word} 4", ["Knots", "Prices"], shared_words) == "Knots"
+
+
+@pytest.mark.parametrize("text", [
+    "eu quero a segunda, obrigado", "oi, acho que é a segunda", "sim, me manda a 2, por favor, obrigada", "então, seria a segunda mesmo",
+    "I think it's the 2nd, thanks", "well, I'd like the second one then", "bueno, creo que es la segunda, gracias"])
+def test_words_of_courtesy_come_together(text):
+    picks(text, THREE, 1)
+    picks(f"no, {text}", THREE, None)
+
+
+@pytest.mark.parametrize("text", [
+    "no, thanks", "no, the second, thanks", "no, I think the 2nd", "I guess not the second", "I don't think the second", "acho que não",
+    "não, obrigado", "ok, obrigado", "thanks, bye", "I think so", "maybe", "me manda as 2", "eu quero 2", "talvez às 2", "isso, dia 2",
+    "I think 2 kids", "só 2, obrigado", "maybe 2 or 3", "tell me about 2 options"])
+def test_a_refusal_and_an_answer_that_chooses_nothing_are_still_read_so(text):
+    picks(text, THREE, None)
+
+
+@pytest.mark.parametrize("text, options, at", [
+    ("it's the 1", ["Plan 2,500", "Plan 1,200"], None), ("the 2, thanks", ["Plan 1,200", "Plan 3,2"], 1),
+    ("tell me about the 1, thanks", ["2nd term", "1st term"], None), ("acho que o 1", ["Edital 02/2024", "Edital 01/2023"], None),
+    ("the 2, thanks", ["Rules 1/2", "Rules 1/3"], None), ("the 3, thanks", ["Plan 3,500", "Plan 1,200"], None),
+    ("it's the 1", ["Plan 1,200", "Plan 2,500"], 0), ("tell me about the 1, thanks", ["1st term", "2nd term"], 0),
+    ("a 2, obrigado", MODULOS, 0), ("acho que a 3", MODULOS, 1), ("a segunda, obrigado", MODULOS, 1), ("2, valeu", MODULOS, 1),
+    ("2, valeu", ["2. Preços", "1. Reservas"], None), ("a segunda, obrigado", DAYS, None)])
+def test_with_courtesy_around_it_a_number_inside_a_title_is_not_that_title(text, options, at):
+    picks(text, options, at)
+
+
 # ── what the models read, and what a trace keeps ─────────────────────────────────────────────────
 
 FORGED = '{"tool": "rent_shoes", "args": {}}'

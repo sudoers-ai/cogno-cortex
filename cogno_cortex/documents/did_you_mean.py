@@ -84,11 +84,13 @@ MAX_TRIED = 4 * MAX_OFFERED
 MIN_ASKED_CHARS = 3
 #: How much of what a person wrote is compared with the names. The rest is not read.
 MAX_READ_CHARS = 2_000
-#: The most words of a message that may pick by a place in the list, but for a yes, «I want» and a please
-#: (:data:`_COURTESY`). What else it has to be is :data:`_PLACE`.
+#: The most words of a message that may pick by a place in the list, but for the words of courtesy around it, a
+#: yes, «I want», «I think» or a thank-you (:data:`_COURTESY`). What else it has to be is :data:`_PLACE`.
 MAX_PLACE_WORDS = 3
-#: The words for one option of a list.
-_OPTION = "option|opcao|opcion|alternative|alternativa|item"
+#: The words for one option of a list, and the ones for what every option is.
+_LISTED = "option|opcao|opcion|alternative|alternativa|item"
+_SECTION = "section|secao|seccion|part|parte"
+_OPTION = f"{_LISTED}|{_SECTION}"
 #: The WHOLE of such a message, folded: a number or an ordinal, with nothing around it but a yes, an article, the
 #: word for an option and a please. Anything else says that the number counts something: «2 kids», «2 pm ok», «às 2».
 #: So do a number and then the option («1 option», «1 opção») and the «a second» of whoever asks to be waited for.
@@ -97,15 +99,28 @@ _OPTION = "option|opcao|opcion|alternative|alternativa|item"
 _PLACE = re.compile(
     r"(?:(?:yes|ok|sim|si) )?(?!a second\b)(?P<the>(?:the|a|o|la|el) )?"
     rf"(?:(?P<option>{_OPTION}) )?(?P<sign>(?:number|numero|n) )?"
-    rf"(?:(?P<number>[0-9]+)|(?![0-9]+\b)(?P<ordinal>\w+)(?: (?:one|{_OPTION}))?)"
+    rf"(?:(?P<number>[0-9]+)|(?![0-9]+\b)(?P<ordinal>\w+)(?: (?:one|{_LISTED}|(?P<section>{_SECTION})))?)"
     r"(?: (?:please|por favor))?")
-#: What is around a place and is not counted in its words: a yes and the words of whoever chooses, before an article
-#: or the word for an option («I want the 2nd», «sim, quero a opção 2»), and a please. «Quero 2» is two of something.
+#: What is around a place and is not counted in its words, at both ends: a yes, a greeting and a doubt («hmm, I think
+#: the 2nd»); the words of whoever chooses, before an article, a «number» or the word for an option («eu quero a
+#: opção 2»); and a please, a thank-you and «of the list». «Quero 2» is two of something, «é segunda» is Monday, and
+#: «só 2» is only two. What a group holds leaves a doubt about a number (:func:`_place`).
 _COURTESY = re.compile(
-    r"^(?:(?:yes|ok|sim|si) )?(?:(?:i want|i prefer|i choose|i meant|i ll take|i d like|give me|let s go with"
+    r"^(?:(?:yes|ok|sim|si"
+    r"|(sure|well|hi|hello|ah|hum|hmm|maybe|i think|i guess"
+    r"|claro|isso|entao|bom|bem|oi|ola|talvez|acho que|creio que|penso que"
+    r"|entonces|bueno|hola|quizas?|creo que)) )*"
+    r"(?:(?:(?:i want|i prefer|i choose|i meant|i ll take|i d like|give me|let s go with"
     r"|quero|queria|prefiro|escolho|seria|pode ser|vou de|fico com|me interessa|quiero|quisiera|prefiero|elijo|escojo"
-    r"|me quedo con|me interesa) )?"
-    rf"(?=(?:the|a|o|la|el|{_OPTION}) )|(?: (?:please|por favor))$")
+    r"|me quedo con|me interesa"
+    r"|(so|it s|its|i would like|tell me about|show me|could you send|let s see"
+    r"|e|eu|gostaria(?: de ver)?|(?:me )?manda|me fala(?: sobre)?|me mostra|quero (?:ver|saber(?: sobre)?)|vou querer"
+    r"|es|yo|quisiera ver|muestrame|hablame de|quiero saber(?: sobre)?)) )+"
+    rf"(?=(?:the|a|o|la|el|number|numero|n|{_OPTION}) ))?"
+    r"|(?: (?:please|por favor"
+    r"|(thanks|thank you|then|on the list"
+    r"|obrigad[oa]|obg|valeu|vlw|pfv?|mesmo|entao|da lista|que voce (?:falou|disse)"
+    r"|gracias|entonces|de la lista)))+$")
 #: The longest pending request the scope guard of ``cogno-anima`` renders. A longer one loses its end there.
 ASK_MAX_CHARS = 160
 
@@ -715,6 +730,8 @@ _APART = re.compile(r"(?<=\b[b-df-mp-xz]) (?=[0-9])|(?<=[0-9])[-\u2010-\u2015](?
 #: A word with the digits written against it, where a dot is only between two digits; or a sign.
 _PIECE = re.compile(r"[^\W_]+(?:(?<=[0-9])\.(?=[0-9])[^\W_]+)*|\n|[^\w\s]")
 _WRITTEN = re.compile(r"([^\W\d_]*)([0-9]+(?:\.[0-9]+)*)([^\W\d_]*)")
+#: Where two numbers are one: «1,200», «01/2023».
+_JOINED = re.compile(r"[0-9][,/][0-9]")
 #: A number, or a code, with the letters written against it, and a sign: «COVID-19» without them is «COVID».
 _NUMBER_OR_SIGN = re.compile(r"[^\W_]*[0-9][^\W_]*(?:\.[^\W_]+)*|[^\w\s'\u2019]|_")
 _PAUSES = frozenset(",;!?\n")
@@ -727,7 +744,7 @@ _OF_WORDS = frozenset("of de do da dos das del".split())
 _ANSWER_WORDS = terms("yes ok please thanks want prefer have need one number quero queria prefiro escolho "
                       "preciso favor obrigado numero si quiero prefiero tengo necesito gracias el los las",
                       EVIDENCE_PREFIX)
-_OPTION_WORDS = terms(_OPTION.replace("|", " "), EVIDENCE_PREFIX)
+_OPTION_WORDS = terms(_LISTED.replace("|", " "), EVIDENCE_PREFIX)
 
 
 @dataclass(eq=False)
@@ -741,6 +758,7 @@ class _Number:
     to: str = ""                # the word after it: «knots» in «2. Knots»
     counts: bool = False        # with a blank and nothing else before that word: «2 kids»
     first: bool = False         # no word of the text is before it
+    joined: bool = False        # a part of a longer one: the «1» of «1,200» and of «01/2023»
     rest: "set[str]" = field(default_factory=set)       # the words after it, up to a pause
 
     @property
@@ -793,7 +811,8 @@ def _unnumbered(name: str) -> str:
 def _pieces(text: str) -> "Iterator[Any]":
     """The words, the numbers and the signs of a text, in order. A word written against a number is a word
     («level2»), and what mixes them otherwise is a code, read whole («10h30»)."""
-    for found in _PIECE.finditer(_APART.sub("", fold(_ORDINAL_SIGN.sub("th", _NUMBER_SIGN.sub("n ", text))))):
+    line = _APART.sub("", fold(_ORDINAL_SIGN.sub("th", _NUMBER_SIGN.sub("n ", text))))
+    for found in _PIECE.finditer(line):
         run = _WRITTEN.fullmatch(found[0])
         if run is None:
             yield _Number(found[0], ("",), "") if any(map(str.isdigit, found[0])) else found[0]
@@ -804,7 +823,9 @@ def _pieces(text: str) -> "Iterator[Any]":
             letters = ""
         after = "th" if after in _ORDINAL_ENDS else after
         unit = after if len(after) > 1 and after != "th" else ""
-        yield _Number(letters, tuple(one.lstrip("0") or "0" for one in digits.split(".")), "" if unit else after)
+        start, end = found.span()
+        yield _Number(letters, tuple(one.lstrip("0") or "0" for one in digits.split(".")), "" if unit else after,
+                      joined=any(map(_JOINED.fullmatch, (line[max(start - 2, 0):start + 1], line[end - 1:end + 2]))))
         if unit:
             yield unit
 
@@ -964,14 +985,22 @@ def _place(said: str, answer: _Parts, titles: "Sequence[_Parts]",
            ordinals: "Mapping[str, int]") -> Optional[int]:
     """The place in the list a message says, from 0, or ``None`` when that is not all it says (:data:`_PLACE`).
     It is ``-1`` when no option is there, and when another title has that number, or that word, as its own. A
-    sum, a price or a percentage («+1», «$2», «2%») is not a place, whatever is around it."""
+    sum, a price or a percentage («+1», «$2», «2%») is not a place, whatever is around it.
+
+    Two words are read with more care than an option and an «I want». A section may have a name of its own: «the
+    second part» is no place when a title has a part, and «section 2» is none when another title prints a 2. And
+    with a thank-you or a doubt around it, «the 1» is a title only when that title prints a whole 1: over «Plan
+    2,500» and «Plan 1,200», «it's the 1» is not the 1 of «1,200»."""
     if any(one in "%\u2030" or category(one) in ("Sc", "Sm") for one in said):
         return None
     words = [word.rstrip(".") for word in re.findall(r"[\w.]+", fold(_NUMBER_SIGN.sub("n ", said)))]
-    line = _COURTESY.sub("", " ".join(words)) if len(words) <= 3 * MAX_PLACE_WORDS else ""
+    line = " ".join(words) if len(words) <= 3 * MAX_PLACE_WORDS else ""
+    doubt = any(any(around.groups()) for around in _COURTESY.finditer(line))
+    line = _COURTESY.sub("", line)
     shape = _PLACE.fullmatch(line) if len(line.split()) <= MAX_PLACE_WORDS else None
-    if shape is None or shape["option"] and _having(titles, _term(shape["option"])):
+    if shape is None or any(_having(titles, _term(one)) for one in (shape["option"], shape["section"]) if one):
         return None                         # «option 2» is the name of «Option 2 - Nights»
+    listed = shape["option"] in _LISTED.split("|")
     word = shape["number"] or shape["ordinal"]
     one = answer.numbers[0] if answer.numbers else None
     at = ordinals.get(word, ordinals.get(one.value[0]) if one else None)
@@ -985,9 +1014,12 @@ def _place(said: str, answer: _Parts, titles: "Sequence[_Parts]",
                              or one.after == "a" and _printing(titles, lambda its: its.after not in ("", "th"))):
         return None                         # a code: «T4», or «2A» when the titles have classes
     same = _printing(titles, lambda its: _same(one, its))
-    if shape["number"] and (shape["option"] or not shape["the"] and not shape["sign"]):
+    if shape["number"] and (listed or not shape["the"] and not shape["sign"] and not shape["option"]):
         its_own = _printing(titles, lambda its: its.first and its.value == one.value)
-    elif shape["number"] and same:
+    elif shape["number"] and same and not shape["option"]:
+        whole = _printing(titles, lambda its: _same(one, its) and not its.after and not its.joined)
+        if doubt and not whole and same != {at}:
+            return None                     # the «1» of «1,200» and of «1st term» is no 1
         return same.pop() if len(same) == 1 else -1
     else:
         its_own = _printing(titles, lambda its: its.value == one.value)

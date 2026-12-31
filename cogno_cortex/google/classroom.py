@@ -214,7 +214,10 @@ async def read_grades(google: GoogleClient, access: WorkspaceAccess, page: Page,
     """The grades of a course by assignment and by student, or of one of either.
 
     An assignment is a row as each grade is. Google is asked for the grades of one more only while there is room
-    for a row, so the count of what was left out has each assignment that was not asked for as one."""
+    for a row, so the count of what was left out has each assignment that was not asked for as one.
+
+    With ``every_assignment_read`` it is asked for those of each. An assignment is then the title of its
+    grades and no row: all are named, and every submission is counted."""
     path, assignment, student = f"courses/{quote(course.id, safe='')}", assignment.strip(), student.strip()
     work = with_ids(page, await google.read_all(f"{path}/courseWork", "courseWork"))
     chosen, assignments = _assignments(page, access, work, assignment)
@@ -228,25 +231,42 @@ async def read_grades(google: GoogleClient, access: WorkspaceAccess, page: Page,
         only = {found.one} if found.one else set(found.several)
     if not chosen:
         return _no_assignment(page, course, assignment, work, assignments)
-    listing = page.listing()
-    count = read = 0
+    every = access.every_assignment_read is True
+    listing = page.listing(titles=[_title_row(page, work[id_]) for id_ in chosen] if every else ())
+    count = 0
     for id_ in chosen:
-        if listing.full:
+        if listing.full and not every:
             break
-        rows = await google.read_all(f"{path}/courseWork/{quote(id_, safe='')}/studentSubmissions",
-                                     "studentSubmissions")
-        read += 1
-        listing.add(page.say("assignment_row", title=page.show(work[id_].get("title")),
-                             max=_grade(page, work[id_].get("maxPoints"))))
+        rows = await _submissions(google, f"{path}/courseWork/{quote(id_, safe='')}/studentSubmissions")
+        if every:
+            listing.next_title()
+        else:
+            listing.add(_title_row(page, work[id_]))
         for row in rows:
             user_id = plain(row.get("userId"))
             if only is not None and user_id not in only:
                 continue
             count += 1
-            listing.add(_grade_row(page, roster, user_id, row))
+            if not listing.full:
+                listing.add(_grade_row(page, roster, user_id, row))
     head = page.say("grades_head", course=course.label, assignments=len(chosen), count=count)
-    total = len(listing.kept) + listing.left + len(chosen) - read
-    return Answer(OK, count, page.lines(head, listing.kept, total, "grades_more"))
+    return Answer(OK, count, page.listed(head, listing, len(chosen) + count, "grades_more"))
+
+
+async def _submissions(google: GoogleClient, path: str) -> "list[Mapping[str, Any]]":
+    """The submissions of one assignment, each of them once: a list that changes while it is read gives a row
+    again on its next page. Google says 404 for an assignment deleted after they were listed. The course is
+    there, so that is no «course not found»: whoever asks again gets the answer."""
+    try:
+        rows = await google.read_all(path, "studentSubmissions")
+    except GoogleError as failed:
+        raise GoogleError(GOOGLE_UNAVAILABLE if failed.code == COURSE_NOT_FOUND else failed.code) from None
+    return list({plain(row.get("id")) or place: row for place, row in enumerate(rows)}.values())
+
+
+def _title_row(page: Page, row: "Mapping[str, Any]") -> str:
+    return page.say("assignment_row", title=page.show(row.get("title")),
+                    max=_grade(page, row.get("maxPoints")))
 
 
 def _grade_row(page: Page, roster: "Mapping[str, str]", user_id: str, row: "Mapping[str, Any]") -> str:

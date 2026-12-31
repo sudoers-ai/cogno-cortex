@@ -475,7 +475,10 @@ if pending:
    ```
 
    Each number of `WorkspaceLimits` is yours and none has a default. `max_rows` and `max_answer_chars` are how
-   long an answer may be, whatever the account holds: they bound what the model reads and what it costs.
+   long an answer may be, whatever the account holds: they bound what the model reads and what it costs. The
+   grades of a course are read up to where the answer ends, and so is their total. If a person may ask how many
+   there are in a large one, pass `every_assignment_read=True`: every assignment is named and every submission
+   counted, inside the same two numbers, for one list of requests for each assignment.
 3. `granted` is the set of scopes of the company's grant, `None` when there is none. Keep the tool on the table
    in that case: it says that Google is not connected, which an absent tool cannot.
 4. After the turn, `report_google_usage(access.records, on_usage)` tells you each call that reached Google.

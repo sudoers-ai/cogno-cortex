@@ -138,6 +138,9 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   the root logger at INFO, set `logging.getLogger("httpx").setLevel(logging.WARNING)`. The token is in a
   header and is not in that line.
 - `cogno_cortex.google` and `cogno_cortex.google.{access,api,calendar,classroom,people,texts}` — nothing.
+- `cogno_cortex.public_profile` — nothing: what a read did is in the `ProfileRead` it returns, and a login is in
+  no repr. **`httpx`'s own INFO line has it**, in the URL of each request: with the root logger at INFO, set
+  `logging.getLogger("httpx").setLevel(logging.WARNING)`.
 - `cogno_cortex`, `cogno_cortex.skills`, `cogno_cortex.skills._web`,
   `cogno_cortex.skills.search_history`, `cogno_cortex.skills.knowledge_search`,
   `cogno_cortex.skills.pdf_docs` and `cogno_cortex.{types,base,registry}` — nothing.

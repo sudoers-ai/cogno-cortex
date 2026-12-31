@@ -68,7 +68,7 @@ of an `own_only` person, the window of the agenda, the token. A failure in that 
 - An answer lists at most `max_rows` rows, and no more of them than have `max_answer_chars` characters in all.
   Among the grades of a course an assignment is a row too, and when there is no room for another one Google is
   asked for no more: `grades_more` counts then each assignment that was not read as one row, and `grades_head`
-  the submissions that were.
+  the submissions that were. For the total of such a course see «The grades of a large course», below.
 
 ### Texts
 
@@ -92,6 +92,40 @@ that fits two courses, two calendars or two students is asked about.
 `metadata["outcome"]` is `ok` only when the answer holds everything that was asked for. A page that was not
 read, a row left out, a row without an id or a text that was cut make it `partial`, and `metadata["complete"]`
 is then `False`. A refusal over a list that was cut says so too.
+
+### The grades of a large course
+
+`grades_head` counts submissions: each one that Google has for what was asked for, with a grade or without one. The
+reading stops when the answer is full. So for a large course the number is of what was read, and the assignments
+after the cut have no name in the answer. With `max_rows=300`, a course of sixty students and forty assignments is
+answered with five assignments and 300 submissions, and it has 2,400.
+
+With `every_assignment_read=True` (`WorkspaceAccess`) Google is asked for the grades of every assignment, and what
+stops is only the listing:
+
+- Every assignment is named, and none is a row. `max_rows` is of grades alone; the ones listed are the first, in
+  the same order.
+- `grades_head` has the total, and `grades_more` how many submissions are not listed.
+- The titles of the assignments have their room in `max_answer_chars` first, and the grades have the rest. When
+  the titles alone are longer than that, the first of them are listed and no grade is, and `grades_more` counts
+  each missing title as a row too.
+- An answer that is whole without the option is the same with it, byte for byte and request for request.
+- Who reads which course does not change.
+
+It costs requests: one list for each assignment, one after another. With pages of 100 rows and `max_rows=300`, for
+somebody who reads every course:
+
+| Students × assignments | Submissions | Requests without it | Requests with it |
+| --- | --- | --- | --- |
+| 30 × 10 | 300 | 13 | 13 |
+| 60 × 40 | 2,400 | 8 | 43 |
+| 120 × 60 | 7,200 | 10 | 124 |
+
+For somebody who reads only their own courses there is one more for each course of the account. The requests of a
+call take at most `max_requests` times `timeout_s`: choose the two with the option in mind. When the requests end
+before the assignments do, or a list has more pages than `max_pages`, the numbers are of what was read and the
+answer ends in `incomplete`, as without the option. A request that fails ends the call in a refusal, though the
+answer was full by then.
 
 ### The Drive
 
@@ -127,6 +161,9 @@ Each is armed by `True` and by nothing else.
 - `settings_from_environment=True` (`google_http`): UNSAFE on a machine whose environment is not the
   application's alone. `httpx` then takes from there the proxy (`HTTPS_PROXY` and its like) and the
   certificates it trusts (`SSL_CERT_FILE`, `SSL_CERT_DIR`). Whoever sets both can read the token.
+- `every_assignment_read=True` (`WorkspaceAccess`): the grades of every assignment are read, whatever an answer has
+  room for («The grades of a large course», above). It opens nothing to anybody. A call may make more requests, up
+  to `max_requests`.
 
 ## What is not decided here
 

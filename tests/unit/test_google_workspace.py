@@ -104,7 +104,7 @@ def test_what_a_repr_of_an_access_shows():
     turn = access(FakeGoogle(), said="Oda")
     assert [name for name in vars(turn) if re.search(rf"[( ]{name}=", repr(turn))] == [
         "company_id", "role", "roles", "granted", "scopes", "zone", "limits", "other_tools", "every_matching_student",
-        "announcement_days_in_utc"]
+        "announcement_days_in_utc", "every_assignment_read"]
     assert access(FakeGoogle()).said == ""
     assert "Oda" not in repr(Said("ok", 1, "Oda"))
 

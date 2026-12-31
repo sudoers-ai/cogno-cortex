@@ -62,7 +62,7 @@ def test_the_table_is_a_copy():
     assert table.say("unavailable") == "unavailable"
 
 
-async def _everything(texts) -> str:
+async def _everything(texts, **option) -> str:
     """Every kind of answer, over the invented account, with ``texts``."""
     out = [json.dumps([m.name, m.description, m.tags, m.parameters], ensure_ascii=False) for m in (
         workspace_manifest(texts, access(school()).limits, tags=("clay",)), export_report_manifest(REPORT, tags=("ink",)))]
@@ -74,7 +74,7 @@ async def _everything(texts) -> str:
     for turn in (access, coach):
         for action, args in calls:
             for changed in ({}, {"role": "GUEST"}, {"granted": None}, {"granted": frozenset()}):
-                out += [f"{action}", *(await read(turn(school(page=2), texts=texts, **changed), action, **args))[1]]
+                out += [f"{action}", *(await read(turn(school(page=2), texts=texts, **changed, **option), action, **args))[1]]
     return "\n".join(out)
 
 
@@ -84,6 +84,7 @@ async def test_what_is_read_is_the_table_and_nothing_else():
     whole = await _everything(TEXTS)
     assert hashlib.sha256(whole.encode()).hexdigest() == \
         "741501a2fefcfefe25be01e0dc727e1d080995c186076b2d4c73ff201d5e3291"
+    assert await _everything(TEXTS, every_assignment_read=True) == whole      # no course here is larger than an answer
     changed = WorkspaceTexts({**TEXTS._texts, "no_own_courses": "no_own_courses "})
     assert await _everything(changed) == whole                      # nobody here is without a course
     changed = WorkspaceTexts({**TEXTS._texts, "calendar_not_yours": "calendar_not_yours "})

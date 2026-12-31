@@ -67,7 +67,7 @@ def test_no_module_reads_the_machines_clock_zone_or_environment():
 def test_the_document_lists_every_module_and_every_option():
     text = (ROOT / "docs" / "GOOGLE_ACCOUNT.md").read_text(encoding="utf-8")
     assert set(re.findall(r"^\| `(\w+)` \|", text, re.M)) == set(SOURCES) - {"__init__"}
-    for option in ("every_matching_student", "announcement_days_in_utc", "settings_from_environment"):
+    for option in ("every_matching_student", "announcement_days_in_utc", "settings_from_environment", "every_assignment_read"):
         assert f"`{option}=True`" in text
 
 

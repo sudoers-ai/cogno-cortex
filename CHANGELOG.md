@@ -87,6 +87,19 @@
   zone, the connection, the rule for names and every text are arguments: a table of texts with one missing does
   not build. A result is `ok` only when it holds everything that was asked for, and `partial` otherwise.
   Contract: `docs/GOOGLE_ACCOUNT.md`; wiring: `docs/HOST_INTEGRATION.md` § 13.
+- **`WorkspaceAccess(every_assignment_read=True)`** (`cogno_cortex.google`): a course larger than an answer is
+  counted whole and each of its assignments is named. By default Google is asked for no other assignment once the
+  answer is full, so the number in `grades_head` is of what was read. With the option an assignment is no row,
+  `grades_more` is how many submissions are not listed, and the titles have their room in `max_answer_chars` before
+  the grades. The limits and who reads what stay the same. A call makes one list of requests for each assignment.
+  `docs/GOOGLE_ACCOUNT.md`, «The grades of a large course».
+- **`cogno_cortex.public_profile`** (extra `web`; no skill, no tool and no manifest): what one public GitHub profile
+  shows, read with no key. `PublicProfileReader(account, repository, …).read(login)` gives a `ProfileRead`: whose
+  page it is, its bio, whether it follows that account and starred that repository. A fact nobody could read is
+  `None`, never a "no", with a closed word in `reason`; it never raises. One fixed host, no redirect, no compressed
+  answer, ceilings of bytes, seconds, pages and questions. The transport is required and is the host's, the one that
+  refuses private addresses, and so are the two limits of an hour and the digest (`who`) that one person's reads are
+  counted by. It writes no log line and keeps no cookie. `docs/WEB_TOOLS.md`.
 
 ### Changed (stricter: read this before upgrading)
 - **`documents_for_turn(withheld=…)`** and **`DocumentsAccess.suggestible`**: the documents whose name may not be
@@ -131,6 +144,14 @@
 
 ### Fixed
 
+- **The grades of a course that changes while it is read** (`cogno_cortex.google`). A submission that Google gives
+  again on the next page is counted once. An assignment deleted after they were listed is `google_unavailable`,
+  for whoever asks to try again: it was `course_not_found`, and the course is there.
+- **A short answer to «did you mean?» is read with the courtesy around it** (`cogno_cortex.documents.did_you_mean`).
+  «A segunda, obrigado», «I think the 2nd» and «me manda a 2» picked nothing in `picked`, and a host asked a model.
+  The words that greet, doubt, ask and thank are not counted now, in English, Portuguese and Spanish, and «section»
+  and «part» are words for an option («the second section»). A thank-you alone still chooses nothing, and «it's the
+  1» is not the 1 of «Plan 1,200».
 - **A destructive skill is a skill that writes.** `SkillManifest` sets `mutating` with `destructive`,
   on every assignment, and holds both as a `bool` of which only `False` itself is `False`. A skill
   declared `destructive` and nothing else was classified as a read: its confirmed call was missing from

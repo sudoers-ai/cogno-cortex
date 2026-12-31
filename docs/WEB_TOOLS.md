@@ -147,7 +147,7 @@ from cogno_cortex.public_profile import PublicProfileReader
 
 reader = PublicProfileReader(                       # ONE for the process: it holds the counts of the hour
     "example-org", "example-org/sundial", user_agent="example-app/1.0 (+https://example.com)",
-    transport=public_addresses_only, all_per_hour=50, person_per_hour=5, max_bio=1000)
+    transport=guarded_transport, all_per_hour=50, person_per_hour=5, max_bio=1000)
 got = await reader.read(login, who=digest_of(contact))
 ```
 
@@ -174,13 +174,18 @@ measured, else one closed word, or the class of an exception:
 **What the host gives, and none of it has a default:**
 
 - `account` and `repository`, refused with a `ValueError` without the form of a login and of `owner/name`.
-- `transport`: a FACTORY, called once per read, of a transport of `httpx` that connects to public addresses only.
-  The reader has one fixed host, but who answers for its name is the network's business: it does not check the
-  address, as `web_fetch` does. A factory that returns `None` is an error, and never `httpx`'s own connection.
+- `transport`: a FACTORY, called once per read, of a NEW transport of `httpx`, which the reader closes. The reader
+  asks one fixed host, and the address behind that name is the transport's part: hand the one that looks at the
+  address it connects to, when it connects, and goes to public ones only, as `web_fetch` does. A factory that
+  returns `None` is an error, and never `httpx`'s own connection.
 - `all_per_hour` and `person_per_hour`. The site answers 60 questions an hour to an address with no key, for
   everything that runs behind that address: stay below. An ordinary read asks 3, and 6 at most; it does not start
-  without 3 left for it, with those that other reads under way still have to ask set apart.
-- `who`: a digest of the person, never the person. `""` counts none, for a read that your staff asks for.
+  without 3 left for it, with those that other reads under way still have to ask set apart. Choose the two together:
+  one person may take six times `person_per_hour` of `all_per_hour`.
+- `who`: a digest of the person, never the person, in every call. `""` counts none, for a read that your staff
+  asks for.
+- `max_bio`. **The `bio` is text of a stranger, as they wrote it**: look in it for what you asked for, and hand it to
+  no model, no page and no log line.
 
 The counts are in memory. Two processes have two, and the site's own limit is what holds them.
 

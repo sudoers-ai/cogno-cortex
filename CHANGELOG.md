@@ -98,7 +98,8 @@
   page it is, its bio, whether it follows that account and starred that repository. A fact nobody could read is
   `None`, never a "no", with a closed word in `reason`; it never raises. One fixed host, no redirect, no compressed
   answer, ceilings of bytes, seconds, pages and questions. The transport is required and is the host's, the one that
-  refuses private addresses, and so are the two limits of an hour. It writes no log line. `docs/WEB_TOOLS.md`.
+  refuses private addresses, and so are the two limits of an hour and the digest (`who`) that one person's reads are
+  counted by. It writes no log line and keeps no cookie. `docs/WEB_TOOLS.md`.
 
 ### Changed (stricter: read this before upgrading)
 - **`documents_for_turn(withheld=…)`** and **`DocumentsAccess.suggestible`**: the documents whose name may not be

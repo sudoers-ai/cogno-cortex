@@ -123,8 +123,8 @@ class Rig:
         self.site, self.now = Site(), 500.0
         self.reader = reader(self.site, now=lambda: self.now, wall=lambda: WALL + self.now, **settings)
 
-    async def read(self, login=LOGIN, **kwargs):
-        return await self.reader.read(login, **kwargs)
+    async def read(self, login=LOGIN, *, who="", **kwargs):
+        return await self.reader.read(login, who=who, **kwargs)
 
 
 def reader(transport, account=ACCOUNT, repository=REPOSITORY, **settings):
@@ -151,6 +151,13 @@ async def test_a_profile_is_read_with_three_questions_and_no_key(rig):
         assert not {"authorization", "cookie"} & set(request.headers)
 
 
+async def test_a_cookie_that_the_site_gives_is_not_kept(rig):
+    rig.site.person()
+    rig.site.instead = lambda path: answer(200, WHOLE, set_cookie="s=1; Path=/") if path.count("/") == 2 else None
+    assert (await rig.read()).reason == "-"
+    assert [request.headers.get("cookie") for request in rig.site.requests] == [None, None, None]
+
+
 async def test_nothing_of_the_environment_is_used_and_no_redirect_is_followed(rig, monkeypatch):
     """Asked of the client itself: with a transport of the host's, some versions of ``httpx`` would behave the same
     with the environment on, and others not."""
@@ -168,9 +175,9 @@ async def test_another_application_reads_for_its_own_account_and_repository():
     site = Site()
     site.person()["stars"] = ["other-org/lamp"]
     other = reader(site, "other-org", "Other-Org/Lamp")
-    assert await other.read(LOGIN) == ProfileRead(True, 7, "", False, True, "-", 3)
+    assert await other.read(LOGIN, who="") == ProfileRead(True, 7, "", False, True, "-", 3)
     assert site.paths[1] == f"/users/{LOGIN}/following/other-org"
-    assert (await reader(site).read(LOGIN)).starred is False
+    assert (await reader(site).read(LOGIN, who="")).starred is False
 
 
 @pytest.mark.parametrize("before, after, starred, expected", [
@@ -369,13 +376,13 @@ async def test_a_connection_that_checks_nothing_is_never_opened_in_its_place():
     """``httpx`` reads ``transport=None`` as «open your own», which goes to any address."""
     with pytest.raises(TypeError, match="transport"):
         reader(None)
-    assert await reader(lambda: None).read(LOGIN) == ProfileRead(reason="RuntimeError")
+    assert await reader(lambda: None).read(LOGIN, who="") == ProfileRead(reason="RuntimeError")
 
 
 async def test_a_connection_that_cannot_be_made_is_a_doubt():
     def broken():
         raise httpx.UnsupportedProtocol(LOGIN)
-    assert await reader(broken).read(LOGIN) == ProfileRead(reason="UnsupportedProtocol")
+    assert await reader(broken).read(LOGIN, who="") == ProfileRead(reason="UnsupportedProtocol")
 
 
 # ── the limits of an hour ────────────────────────────────────────────────────────────────────────
@@ -424,6 +431,14 @@ async def test_a_person_has_five_reads_an_hour(rig):
     assert set(rig.reader._reads) == {"bia"}, "somebody who stopped asking is not kept"
 
 
+async def test_whose_read_it_is_has_no_default(rig):
+    """Left out in silence, one person would have no ceiling. A digest that came out as ``None`` is somebody."""
+    rig.site.person()
+    with pytest.raises(TypeError, match="who"):
+        await rig.reader.read(LOGIN)
+    assert [(await rig.read(who=None)).reason for _ in range(6)] == ["-"] * 5 + ["person_limit"]
+
+
 async def test_two_reads_under_way_keep_their_questions_for_each_other():
     """Five are left and each read takes three: only one starts, although neither has asked anything yet."""
     pair = Rig(all_per_hour=5)
@@ -440,9 +455,10 @@ async def test_two_reads_under_way_keep_their_questions_for_each_other():
     (403, {"x_ratelimit_reset": str(int(WALL + 500 + 2)), "retry_after": "600"}, 600),
     (403, {"x_ratelimit_reset": "12"}, 60), (403, {"x_ratelimit_reset": str(int(WALL + 90_000))}, 3600),
     (429, {"retry_after": "999999"}, 3600), (403, {}, 300), (403, {"x_ratelimit_reset": "soon"}, 300),
-    (403, {"retry_after": "-7"}, 60)],
+    (403, {"retry_after": "-7"}, 60), (429, {"retry_after": "9" * 400}, 300),
+    (403, {"x_ratelimit_reset": "9" * 400, "retry_after": "90"}, 90)],
     ids=["the hour", "the wait", "the later of the two", "a past hour", "too far", "too long", "none", "no number",
-         "a wait below zero"])
+         "a wait below zero", "a wait that no clock holds", "an hour that no clock holds"])
 async def test_the_sites_own_limit_closes_the_reader(rig, status, headers, shut):
     rig.site.person()
     rig.site.instead = lambda path: answer(status, **headers)

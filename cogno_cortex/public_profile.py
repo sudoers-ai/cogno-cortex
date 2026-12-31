@@ -16,13 +16,17 @@ and ``ProfileRead.reason`` says why the others are missing. :meth:`PublicProfile
   leaving something out;
 * no redirect is followed and no compressed answer is opened (a small one can be a very large one). The bytes, the
   seconds and the pages have ceilings, which are constants of this module;
-* no key, no cookie, and nothing of the environment (``trust_env=False``): no proxy and no ``.netrc``;
+* no key, no cookie, not even one that the site gives, and nothing of the environment (``trust_env=False``): no
+  proxy and no ``.netrc``;
 * the questions of an hour have a ceiling in all, and a person has a ceiling of reads. Both are the host's. The site
   itself answers 60 an hour to an address with no key. When it says that its own limit is over, nothing is asked
   until the hour it gives.
 
 The counts are in memory and belong to the reader: keep ONE for the process. A restart forgets them, and the site's
 own limit is what holds then.
+
+**What the page says is data.** ``bio`` is text of somebody nobody knows, up to ``max_bio`` characters and as they
+wrote it: it is to be compared with what the application expects there, and never read as anything else.
 
 **It writes no log line**, and a login is in no repr and in no exception. ``httpx`` has a line of its own at INFO with
 the whole address, and there the login: see ``LOGGING.md``.
@@ -39,6 +43,7 @@ import time
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import Any, Optional
 
 try:
@@ -130,8 +135,8 @@ class PublicProfileReader:
     * ``account``: the login whose followers are looked for. ``repository``: ``owner/name``, the one whose star is.
       Each is refused with a ``ValueError`` when it has not its form.
     * ``user_agent``: who asks. The site refuses a request without one.
-    * ``transport``: a factory, called once per read: it returns an ``httpx`` transport that connects to public
-      addresses only.
+    * ``transport``: a factory, called once per read: it returns a NEW ``httpx`` transport, which the reader closes,
+      and which looks at the address it connects to, when it connects, and goes to public ones only.
     * ``all_per_hour``: the questions of any hour, of everybody together, and at least :data:`QUESTIONS`.
       ``person_per_hour``: the reads of any hour of one ``who``.
     * ``max_bio``: a bio longer than this was not read.
@@ -160,10 +165,10 @@ class PublicProfileReader:
         self._under_way: "set[_Read]" = set()
         self._closed_until = float("-inf")
 
-    async def read(self, login: str, *, who: str = "", profile_only: bool = False) -> ProfileRead:
-        """The facts of ``login``. ``who`` is the digest that the reads of one person are counted by; ``""`` counts
-        none. ``profile_only``: whose page it is and nothing else, with ONE question. Never raises: a fact nobody
-        could read is ``None``, and ``reason`` says why."""
+    async def read(self, login: str, *, who: str, profile_only: bool = False) -> ProfileRead:
+        """The facts of ``login``. ``who`` is the digest that the reads of one person are counted by. It has no default:
+        ``""`` counts none, and is only for a read that nobody outside asked for. ``profile_only``: whose page it is and
+        nothing else, with ONE question. Never raises: a fact nobody could read is ``None``, and ``reason`` says why."""
         got: "dict[str, Any]" = {}
         this, reason = _Read(), "-"
         try:
@@ -199,7 +204,7 @@ class PublicProfileReader:
         promised = sum(max(0, QUESTIONS - other.asked) for other in self._under_way)
         if self._left() - promised < QUESTIONS:
             raise _NotRead("limit")
-        if who:
+        if who != "":                      # a digest that came out as None is somebody: they share one ceiling
             self._reads.setdefault(who, deque()).append(now)
 
     def _close(self, headers: Any) -> None:
@@ -208,7 +213,7 @@ class PublicProfileReader:
         for name, start in (("x-ratelimit-reset", self._wall()), ("retry-after", 0.0)):
             try:
                 left = int(headers.get(name, "")) - start
-            except ValueError:
+            except (ValueError, OverflowError):              # no number, or one that no clock can hold
                 continue
         self._closed_until = max(self._closed_until,
                                  self._now() + min(max(left, _CLOSED_MIN_S), _CLOSED_MAX_S))
@@ -249,8 +254,9 @@ class PublicProfileReader:
 
     async def _profile(self, login: str, got: "dict[str, Any]", this: _Read, profile_only: bool) -> None:
         """Fill ``got`` with the facts, one at a time, so that a failure keeps those already read."""
+        nobody = CookieJar(DefaultCookiePolicy(allowed_domains=()))           # keeps no cookie of anybody
         async with httpx.AsyncClient(transport=self._connection(), trust_env=False, follow_redirects=False,
-                                     timeout=REQUEST_S, headers=self._headers) as client:
+                                     timeout=REQUEST_S, headers=self._headers, cookies=nobody) as client:
             async def ask(path: str) -> "tuple[int, bytes]":
                 return await asyncio.wait_for(self._get(client, path, this), REQUEST_S)
 

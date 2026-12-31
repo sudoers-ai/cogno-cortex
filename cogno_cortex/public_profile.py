@@ -89,7 +89,7 @@ class ProfileRead:
     ``bio``: ``""`` when they wrote none. ``follows`` and ``starred``: the account and the repository of the reader.
 
     ``reason`` is ``"-"`` when everything that was asked for was measured. Else it is one closed word (``login``,
-    ``hero_limit`` for the reads of one person, ``limit``, ``redirect``, ``refused``, ``encoded``, ``too_big``,
+    ``person_limit`` for the reads of one person, ``limit``, ``redirect``, ``refused``, ``encoded``, ``too_big``,
     ``malformed``, ``timeout``) or the CLASS of an exception. ``requests``: how many questions the site was asked.
     ``star_beyond``: the star is not among the most recent ones, and there are older ones that nobody read.
 
@@ -195,7 +195,7 @@ class PublicProfileReader:
         for key in [key for key, times in self._reads.items() if not _recent(times, now)]:
             del self._reads[key]
         if len(self._reads.get(who, ())) >= self._person_per_hour:
-            raise _NotRead("hero_limit")
+            raise _NotRead("person_limit")
         promised = sum(max(0, QUESTIONS - other.asked) for other in self._under_way)
         if self._left() - promised < QUESTIONS:
             raise _NotRead("limit")

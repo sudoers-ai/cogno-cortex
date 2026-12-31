@@ -397,7 +397,7 @@ async def test_the_ceilings_are_the_hosts():
     small = Rig(all_per_hour=6, person_per_hour=1)
     small.site.person()
     assert [(await small.read(who=who)).reason for who in ("ana", "ana", "bia", "caio")] == [
-        "-", "hero_limit", "-", "limit"]
+        "-", "person_limit", "-", "limit"]
 
 
 async def test_a_read_under_way_stops_at_the_last_question(rig):
@@ -414,11 +414,11 @@ async def test_a_person_has_five_reads_an_hour(rig):
     for _ in range(5):
         assert (await rig.read(who="ana")).reason == "-"
         rig.now += 60
-    assert await rig.read(who="ana") == ProfileRead(reason="hero_limit")
+    assert await rig.read(who="ana") == ProfileRead(reason="person_limit")
     assert (await rig.read(who="bia")).reason == "-"
     assert (await rig.read()).reason == "-"                                      # the staff's is nobody's
     rig.now += 3600 - 5 * 60
-    assert [(await rig.read(who="ana")).reason for _ in range(2)] == ["-", "hero_limit"]      # the first is an hour old
+    assert [(await rig.read(who="ana")).reason for _ in range(2)] == ["-", "person_limit"]      # the first is an hour old
     rig.now += 7200
     await rig.read(who="bia")
     assert set(rig.reader._reads) == {"bia"}, "somebody who stopped asking is not kept"
@@ -486,7 +486,7 @@ async def test_a_person_is_in_no_repr_and_in_no_line_of_this_library(rig, caplog
     assert {record.name for record in caplog.records if LOGIN in record.getMessage()} == {"httpx"}
 
 
-REASONS = {"login", "hero_limit", "limit", "redirect", "refused", "encoded", "too_big", "malformed", "timeout"}
+REASONS = {"login", "person_limit", "limit", "redirect", "refused", "encoded", "too_big", "malformed", "timeout"}
 
 
 def test_the_words_of_a_reason_are_closed_and_documented():

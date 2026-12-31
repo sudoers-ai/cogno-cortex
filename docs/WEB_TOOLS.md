@@ -164,7 +164,7 @@ measured, else one closed word, or the class of an exception:
 | `reason` | |
 |---|---|
 | `login` | the text has not the form of a login; nothing was asked nor counted |
-| `hero_limit` | this `who` has no read left in the hour |
+| `person_limit` | this `who` has no read left in the hour |
 | `limit` | the questions of the hour are over, here or at the site, which then is not asked until the hour it gives |
 | `redirect`, `refused` | a redirect, which is never followed; any other status |
 | `encoded`, `too_big` | the answer is compressed, and is not opened; it has more than 1,000,000 bytes |

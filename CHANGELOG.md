@@ -93,6 +93,12 @@
   `grades_more` is how many submissions are not listed, and the titles have their room in `max_answer_chars` before
   the grades. The limits and who reads what stay the same. A call makes one list of requests for each assignment.
   `docs/GOOGLE_ACCOUNT.md`, «The grades of a large course».
+- **`cogno_cortex.public_profile`** (extra `web`; no skill, no tool and no manifest): what one public GitHub profile
+  shows, read with no key. `PublicProfileReader(account, repository, …).read(login)` gives a `ProfileRead`: whose
+  page it is, its bio, whether it follows that account and starred that repository. A fact nobody could read is
+  `None`, never a "no", with a closed word in `reason`; it never raises. One fixed host, no redirect, no compressed
+  answer, ceilings of bytes, seconds, pages and questions. The transport is required and is the host's, the one that
+  refuses private addresses, and so are the two limits of an hour. It writes no log line. `docs/WEB_TOOLS.md`.
 
 ### Changed (stricter: read this before upgrading)
 - **`documents_for_turn(withheld=…)`** and **`DocumentsAccess.suggestible`**: the documents whose name may not be

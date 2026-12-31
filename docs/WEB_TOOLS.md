@@ -136,6 +136,58 @@ answered or raised; `0` on a cache hit, a refusal, a quota refusal), `cached`, `
 `pii_types`. A host bills from `provider_calls` and counts from `outcome`; this library prices
 nothing.
 
+## One public profile (`cogno_cortex.public_profile`)
+
+Not a skill: no tool, no manifest, and nothing registers it. It reads what ONE public GitHub profile shows, with no
+key: whose page it is, what its bio says, and whether it follows one account and starred one repository. The
+application decides what each fact is worth. Extra `web`, for `httpx`.
+
+```python
+from cogno_cortex.public_profile import PublicProfileReader
+
+reader = PublicProfileReader(                       # ONE for the process: it holds the counts of the hour
+    "example-org", "example-org/sundial", user_agent="example-app/1.0 (+https://example.com)",
+    transport=public_addresses_only, all_per_hour=50, person_per_hour=5, max_bio=1000)
+got = await reader.read(login, who=digest_of(contact))
+```
+
+**What it answers.** A `ProfileRead`: `person`, `profile`, `bio`, `follows`, `starred`. A fact is `None` until it
+is measured, and `None` is never a "no": say "I could not read it", not "you do not follow us". A failure keeps
+the facts already read. `person` is `False` for an account that does not exist (then `profile` stays `None`) and
+for an organization's. `profile` is the number of the account, which stays when its owner changes the login.
+`star_beyond` says that the star is not among the 200 most recent ones and that there are older ones nobody read.
+`profile_only=True` asks ONE question: whose page it is.
+
+**It never raises** (a cancelled read is cancelled). `reason` is `-` when everything that was asked for was
+measured, else one closed word, or the class of an exception:
+
+| `reason` | |
+|---|---|
+| `login` | the text has not the form of a login; nothing was asked nor counted |
+| `hero_limit` | this `who` has no read left in the hour |
+| `limit` | the questions of the hour are over, here or at the site, which then is not asked until the hour it gives |
+| `redirect`, `refused` | a redirect, which is never followed; any other status |
+| `encoded`, `too_big` | the answer is compressed, and is not opened; it has more than 1,000,000 bytes |
+| `malformed` | it is not the answer of that question, or the bio is longer than `max_bio` |
+| `timeout` | 4 s for a question, 12 s for the whole read |
+
+**What the host gives, and none of it has a default:**
+
+- `account` and `repository`, refused with a `ValueError` without the form of a login and of `owner/name`.
+- `transport`: a FACTORY, called once per read, of a transport of `httpx` that connects to public addresses only.
+  The reader has one fixed host, but who answers for its name is the network's business: it does not check the
+  address, as `web_fetch` does. A factory that returns `None` is an error, and never `httpx`'s own connection.
+- `all_per_hour` and `person_per_hour`. The site answers 60 questions an hour to an address with no key, for
+  everything that runs behind that address: stay below. An ordinary read asks 3, and 6 at most; it does not start
+  without 3 left for it, with those that other reads under way still have to ask set apart.
+- `who`: a digest of the person, never the person. `""` counts none, for a read that your staff asks for.
+
+The counts are in memory. Two processes have two, and the site's own limit is what holds them.
+
+**What it does not do.** It does not say that the profile belongs to whoever sent it. Ask for something only the
+owner can write, a code in the bio, and compare it. The reader keeps nothing and writes no log line; `httpx` writes
+the address, with the login in it, at INFO (`LOGGING.md`).
+
 ## What stays with the host
 
 The provider's key, the daily ceiling and the store that keeps its count, the price per call

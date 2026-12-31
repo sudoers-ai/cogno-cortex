@@ -198,6 +198,7 @@ is built over.
 |---|---|---|
 | `doc_catalog` | none | a closed catalog of curated markdown topics from a folder you give, a deterministic ranking over them (`LexicalIndex`, or any `KnowledgeIndex` of yours), and the list of topics a model reads |
 | `pdf_docs` | `pdf` (`fpdf2`) | a statement of amounts and an agenda as PDF bytes: pure, the same data is the same bytes, and every word on the page is a parameter (`PdfLabels`) |
+| `cogno_cortex.public_profile` | `web` (`httpx`) | what ONE public GitHub profile shows, with no key: whose it is, its bio, and whether it follows one account and starred one repository. A fact it could not read is `None`, never a "no" ([`docs/WEB_TOOLS.md`](docs/WEB_TOOLS.md)) |
 
 ```python
 from cogno_engram.textfold import fold          # or yours: one fold for the whole application
@@ -394,7 +395,8 @@ Every `.md` of this repository.
 - [`docs/GOOGLE_ACCOUNT.md`](docs/GOOGLE_ACCOUNT.md) — a company's Google account: who reads what in it, the
   pieces of the package, when an answer is whole, and the options that loosen something.
 - [`docs/WEB_TOOLS.md`](docs/WEB_TOOLS.md) — the two web skills: the provider, the personal-data
-  refusal, the fetch guards (SSRF and the rest), extraction, the cache, the record.
+  refusal, the fetch guards (SSRF and the rest), extraction, the cache, the record; and the reader of a public
+  profile.
 - [`LOGGING.md`](LOGGING.md) — what the library logs, at which level, and what a line never
   carries.
 - [`examples/skills/math/SKILL.md`](examples/skills/math/SKILL.md) — the manifest of the example

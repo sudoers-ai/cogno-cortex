@@ -147,7 +147,7 @@ from cogno_cortex.public_profile import PublicProfileReader
 
 reader = PublicProfileReader(                       # ONE for the process: it holds the counts of the hour
     "example-org", "example-org/sundial", user_agent="example-app/1.0 (+https://example.com)",
-    transport=guarded_transport, all_per_hour=50, person_per_hour=5, max_bio=1000)
+    transport=guarded_transport, all_per_hour=40, person_per_hour=4, max_bio=600)
 got = await reader.read(login, who=digest_of(contact))
 ```
 

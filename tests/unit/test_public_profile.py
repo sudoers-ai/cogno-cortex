@@ -48,9 +48,10 @@ def _no_network(monkeypatch):
 
 
 class Body(httpx.AsyncByteStream):
-    """The body of an answer. ``read`` is how many of its bytes were taken; ``endless`` never finishes."""
+    """The body of an answer. ``read`` is how many of its bytes were taken. With ``endless`` it never finishes: that is
+    called when there is no more to give."""
 
-    def __init__(self, data=b"", *, endless=False):
+    def __init__(self, data=b"", *, endless=None):
         self.data, self.endless, self.read = data, endless, 0
 
     async def __aiter__(self):
@@ -59,10 +60,11 @@ class Body(httpx.AsyncByteStream):
             self.read += len(piece)
             yield piece
         if self.endless:
+            self.endless()
             await asyncio.Event().wait()
 
 
-def answer(status=200, body=None, *, data=None, endless=False, **headers):
+def answer(status=200, body=None, *, data=None, endless=None, **headers):
     raw = data if data is not None else b"" if body is None else json.dumps(body).encode()
     return httpx.Response(status, stream=Body(raw, endless=endless), headers={
         "x-ratelimit-remaining": "57", **{key.replace("_", "-"): value for key, value in headers.items()}})
@@ -74,6 +76,7 @@ class Site:
     def __init__(self):
         self.people, self.requests, self.bodies, self.opened = {}, [], [], 0
         self.instead = lambda path: None       # asked first: an answer, an exception to raise, or None
+        self.takes = None                      # called with each answer, for the time it takes
 
     def person(self, login=LOGIN, number=7, bio="", *, follows=True, starred=True, before=0, after=0, kind="User"):
         """``before`` and ``after``: how many other stars they gave before and after the one that is looked for."""
@@ -99,6 +102,10 @@ class Site:
             raise given
         given = given or self.normal(request)
         self.bodies.append(given.stream)
+        if self.takes:
+            self.takes()
+            for _ in range(20):                # a timer that is due reaches whoever waits
+                await asyncio.sleep(0)
         return given
 
     def normal(self, request):
@@ -116,6 +123,22 @@ class Site:
         return answer(200, [{"full_name": name} for name in who["stars"][::-1][size * (page - 1):size * page]])
 
 
+class Clock:
+    """The clock of the running loop, put forward by a test: seconds go by, and nobody waits for them."""
+
+    def __init__(self, monkeypatch):
+        loop = asyncio.get_running_loop()
+        self.real, self.ahead = loop.time, 0.0
+        self.start = self.real()
+        monkeypatch.setattr(loop, "time", lambda: self.real() + self.ahead)
+
+    def by(self, seconds):
+        self.ahead += seconds
+
+    def passed(self):
+        return self.real() + self.ahead - self.start
+
+
 class Rig:
     """A site, and a reader whose clock is :attr:`now`."""
 
@@ -129,7 +152,7 @@ class Rig:
 
 def reader(transport, account=ACCOUNT, repository=REPOSITORY, **settings):
     return PublicProfileReader(account, repository, transport=transport, **{
-        "user_agent": "example-app/1.0", "all_per_hour": 50, "person_per_hour": 5, "max_bio": 1000, **settings})
+        "user_agent": "example-app/1.0", "all_per_hour": 41, "person_per_hour": 4, "max_bio": 600, **settings})
 
 
 @pytest.fixture
@@ -244,6 +267,7 @@ BAD = {
     "cut short": (lambda: answer(200, data=b'[{"full_name": '), "malformed"),
     "another shape": (lambda: answer(200, 7), "malformed"), "null": (lambda: answer(200, data=b"null"), "malformed"),
     "a list of names": (lambda: answer(200, ["x/y"]), "malformed"),
+    "an empty object": (lambda: answer(200, {}), "malformed"),
     "no text": (lambda: answer(200, data=b"\xff\xfe\x00"), "malformed"),
     "too deep": (lambda: answer(200, data=b"[" * 200_000), "malformed"),
     "compressed": (lambda: answer(200, data=gzip.compress(b"[]"), content_encoding="gzip"), "encoded"),
@@ -278,7 +302,7 @@ WHOLE = {"id": 7, "login": LOGIN, "type": "User", "bio": None}
 
 @pytest.mark.parametrize("change", [
     {"id": True}, {"id": 0}, {"id": -7}, {"id": "7"}, {"id": 7.0}, {"id": None}, {"login": "another"},
-    {"login": None}, {"type": None}, {"type": 7}, {"bio": 7}, {"bio": ["x"]}, {"bio": "x" * 1001},
+    {"login": None}, {"type": None}, {"type": 7}, {"bio": 7}, {"bio": ["x"]}, {"bio": "x" * 601},
     "id", "login", "type", "bio"], ids=lambda change: repr(change)[:24])
 async def test_a_profile_with_a_field_out_of_place_was_not_read(rig, change):
     rig.site.instead = lambda path: answer(200, {**WHOLE, **change} if isinstance(change, dict) else {
@@ -311,18 +335,35 @@ async def test_a_compressed_answer_is_refused_before_a_byte_of_it(rig):
     assert len(bomb) < p.BODY_MAX and rig.site.bodies[-1].read == 0
 
 
-@pytest.mark.parametrize("request_s, read_s", [(0.02, 60.0), (60.0, 0.02)], ids=["one question", "the whole read"])
-async def test_an_answer_that_does_not_end_is_left(rig, monkeypatch, request_s, read_s):
-    monkeypatch.setattr(p, "REQUEST_S", request_s)
-    monkeypatch.setattr(p, "READ_S", read_s)
+async def test_an_answer_that_says_it_has_no_encoding_is_read(rig):
+    rig.site.person()
+    rig.site.instead = lambda path: answer(200, WHOLE, content_encoding=" Identity ") if path.count("/") == 2 else None
+    assert (await rig.read()).reason == "-"
+
+
+async def test_an_answer_that_does_not_end_is_left(rig, monkeypatch):
+    clock = Clock(monkeypatch)
     rig.site.person(bio="dev")
-    rig.site.instead = lambda path: answer(200, data=b"[", endless=True) if "/starred" in path else None
-    got = await asyncio.wait_for(rig.read(), 30)
-    assert got == ProfileRead(True, 7, "dev", True, None, "timeout", 3)          # unknown, and never a no
+    rig.site.instead = lambda path: answer(200, data=b"[", endless=lambda: clock.by(p.REQUEST_S)) \
+        if "/starred" in path else None
+    assert await rig.read() == ProfileRead(True, 7, "dev", True, None, "timeout", 3)      # unknown, and never a no
+    assert clock.passed() < p.READ_S, "one question may take REQUEST_S, and not what is left of the read"
+
+
+async def test_answers_that_all_come_late_are_left_together(rig, monkeypatch):
+    """No question takes longer than one may, and six of them would take longer than a read may."""
+    clock = Clock(monkeypatch)
+    rig.site.takes = lambda: clock.by(p.REQUEST_S - 0.5)
+    rig.site.person(bio="dev")
+    assert (await rig.read()).reason == "-"                                               # three fit
+    rig.site.person(bio="dev", after=300)
+    got = await rig.read()
+    assert (got.reason, got.follows, got.starred, got.star_beyond) == ("timeout", True, None, False)
+    assert got.requests < 6
 
 
 async def test_a_read_that_is_cancelled_stops(rig):
-    rig.site.instead = lambda path: answer(200, data=b"[", endless=True)
+    rig.site.instead = lambda path: answer(200, data=b"[", endless=lambda: None)
     task = asyncio.ensure_future(rig.read())
     while not rig.site.bodies:
         await asyncio.sleep(0)
@@ -356,8 +397,8 @@ async def test_a_login_of_every_form_is_read(rig, login):
     *(("repository", bad) for bad in ("", "app", "/app", "org/", "org/a/b", "org/..", "org/.", "o_g/app", "org/a b",
                                       "org/a?x", "https://github.com/org/app", None, 7)),
     *(("user_agent", bad) for bad in ("", " ", "a\r\nX: 1", "é", None)),
-    *(("all_per_hour", bad) for bad in (0, 2, -1, True, 50.0, "50", None)),
-    *((name, bad) for name in ("person_per_hour", "max_bio") for bad in (0, -1, True, 5.0, None))], ids=repr)
+    *(("all_per_hour", bad) for bad in (0, 2, -1, True, 41.0, "41", None)),
+    *((name, bad) for name in ("person_per_hour", "max_bio") for bad in (0, -1, True, 4.0, None))], ids=repr)
 def test_a_setting_without_its_form_is_refused_when_it_is_written(setting, bad):
     with pytest.raises(ValueError, match=setting) as raised:
         reader(Site(), **{setting: bad})
@@ -366,7 +407,7 @@ def test_a_setting_without_its_form_is_refused_when_it_is_written(setting, bad):
 
 @pytest.mark.parametrize("left_out", ["user_agent", "transport", "all_per_hour", "person_per_hour", "max_bio"])
 def test_nothing_the_host_decides_has_a_default(left_out):
-    given = dict(user_agent="x", transport=Site(), all_per_hour=50, person_per_hour=5, max_bio=1000)
+    given = dict(user_agent="x", transport=Site(), all_per_hour=41, person_per_hour=4, max_bio=600)
     del given[left_out]
     with pytest.raises(TypeError, match=left_out):
         PublicProfileReader(ACCOUNT, REPOSITORY, **given)
@@ -389,15 +430,15 @@ async def test_a_connection_that_cannot_be_made_is_a_doubt():
 
 async def test_the_questions_of_an_hour_have_a_ceiling(rig):
     rig.site.person()
-    for n in range(16):
+    for n in range(13):
         assert (await rig.read(who=f"w{n}")).reason == "-"
     for _ in range(10):                        # two are left and a read takes three: it does not start, nor counts
         assert await rig.read(who="late") == ProfileRead(reason="limit")
-    assert len(rig.site.requests) == 48
+    assert len(rig.site.requests) == 39
     rig.now += 3599
     assert (await rig.read(who="late")).reason == "limit"
     rig.now += 1
-    assert (await rig.read(who="late")).reason == "-" and len(rig.site.requests) == 51
+    assert (await rig.read(who="late")).reason == "-" and len(rig.site.requests) == 42
 
 
 async def test_the_ceilings_are_the_hosts():
@@ -410,21 +451,21 @@ async def test_the_ceilings_are_the_hosts():
 async def test_a_read_under_way_stops_at_the_last_question(rig):
     rig.site.person()
     rig.site.person("many-stars", 8, after=300)
-    for n in range(15):
+    for n in range(12):
         await rig.read(who=f"w{n}")
     assert await rig.read("many-stars", who="x") == ProfileRead(True, 8, "", True, None, "limit", 5)
-    assert len(rig.site.requests) == 50
+    assert len(rig.site.requests) == 41
 
 
-async def test_a_person_has_five_reads_an_hour(rig):
+async def test_a_person_has_a_ceiling_of_reads_an_hour(rig):
     rig.site.person()
-    for _ in range(5):
+    for _ in range(4):
         assert (await rig.read(who="ana")).reason == "-"
         rig.now += 60
     assert await rig.read(who="ana") == ProfileRead(reason="person_limit")
     assert (await rig.read(who="bia")).reason == "-"
     assert (await rig.read()).reason == "-"                                      # the staff's is nobody's
-    rig.now += 3600 - 5 * 60
+    rig.now += 3600 - 4 * 60
     assert [(await rig.read(who="ana")).reason for _ in range(2)] == ["-", "person_limit"]      # the first is an hour old
     rig.now += 7200
     await rig.read(who="bia")
@@ -436,7 +477,8 @@ async def test_whose_read_it_is_has_no_default(rig):
     rig.site.person()
     with pytest.raises(TypeError, match="who"):
         await rig.reader.read(LOGIN)
-    assert [(await rig.read(who=None)).reason for _ in range(6)] == ["-"] * 5 + ["person_limit"]
+    assert [(await rig.read(who=None)).reason for _ in range(5)] == ["-"] * 4 + ["person_limit"]
+    assert [(await rig.read(who="")).reason for _ in range(6)] == ["-"] * 6, "what the staff asks is nobody's"
 
 
 async def test_two_reads_under_way_keep_their_questions_for_each_other():
@@ -448,6 +490,22 @@ async def test_two_reads_under_way_keep_their_questions_for_each_other():
     whole = Rig(all_per_hour=6)
     whole.site.person()
     assert [one.reason for one in await asyncio.gather(whole.read(who="a"), whole.read(who="b"))] == ["-", "-"]
+
+
+async def test_a_read_under_way_keeps_only_the_questions_it_still_has_to_ask():
+    """Six in the hour: the first read has asked its three, and waits. The other three are for somebody else."""
+    pair = Rig(all_per_hour=6)
+    pair.site.person()
+    pair.site.person("bia-example", 8)
+    pair.site.instead = lambda path: answer(200, data=b"[", endless=lambda: None) \
+        if path.startswith(f"/users/{LOGIN}/starred") else None
+    first = asyncio.ensure_future(pair.read(who="a"))
+    while len(pair.site.bodies) < 3:
+        await asyncio.sleep(0)
+    assert (await pair.read("bia-example", who="b")).reason == "-"
+    first.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await first
 
 
 @pytest.mark.parametrize("status, headers, shut", [

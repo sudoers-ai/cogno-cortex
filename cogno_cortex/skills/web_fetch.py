@@ -26,8 +26,9 @@ the cache and its scope, and the few limits a host may tighten — arrives in ON
 * **redirects** are followed by hand, at most :data:`MAX_REDIRECTS`, each hop re-validated.
 * **the response**: a status of 400 or more is refused, the ``Content-Type`` must be
   ``text/html``, ``text/plain`` or ``application/xhtml+xml``, the body is read in a stream and
-  cut off past :data:`MAX_BYTES` (2 MB, counted DECODED — after any gzip/deflate the server
-  applied, which is the size that reaches memory); the whole call is bounded by :data:`TIMEOUT_S`.
+  cut off past :data:`MAX_BYTES` (2 MB, counted DECODED, which is the size that reaches memory). A
+  page is asked for in gzip and opened here piece by piece, within that limit; one in any other coding
+  is refused, as one that is not text is. The whole call is bounded by :data:`TIMEOUT_S`.
 * **the request**: its own ``User-Agent``, no cookies (a fresh client per hop, so nothing a
   response set travels to the next), no authentication, and no proxy or ``.netrc`` read from the
   environment (``trust_env=False``).
@@ -52,9 +53,11 @@ Requires the ``web`` extra (``pip install "cogno-cortex[web]"``: ``httpx``, and 
 from __future__ import annotations
 
 import asyncio
+import codecs
 import ipaddress
 import logging
 import socket
+import zlib
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from typing import Any, Awaitable, Callable, Iterable, Optional, Sequence
@@ -127,6 +130,12 @@ VALID_REASONS: "frozenset[str]" = frozenset({
     REASON_REDIRECTS, REASON_STATUS, REASON_CONTENT_TYPE, REASON_TOO_LARGE, REASON_TIMEOUT})
 
 _REDIRECT_CODES = frozenset({301, 302, 303, 307, 308})
+
+#: The codings the HTTP client may open by itself. A page that names none of them is plain.
+_CODINGS = frozenset({"gzip", "deflate", "br", "zstd"})
+
+#: Codecs of Python that are no charset of a page. A page that names one is read as UTF-8.
+_NOT_CHARSETS = frozenset({"punycode", "idna", "undefined"})
 
 Resolver = Callable[[str, int], Awaitable[Sequence[str]]]
 
@@ -354,6 +363,47 @@ def _netloc(address: str, port: int, scheme: str) -> str:
     return host if port == default else f"{host}:{port}"
 
 
+def _opened(opener: Any, data: bytes, room: int) -> Optional[bytes]:
+    """``data`` opened, and no more of it than one byte over ``room``. ``None`` when it is not gzip."""
+    try:
+        return opener.decompress(data, room + 1)        # the byte over is how the caller knows that there was more
+    except zlib.error:
+        return None
+
+
+async def _read_body(response: Any, most: int) -> "tuple[bytes, str]":
+    """``(the body, "")``, or ``(b"", the reason)`` for one that is refused. It is counted as it opens, and
+    no more of it than ``most`` and one byte is opened."""
+    named = (word.strip().lower()
+             for word in response.headers.get_list("content-encoding", split_commas=True))
+    codings = [word for word in named if word in _CODINGS]
+    if codings and codings != ["gzip"]:
+        return b"", REASON_CONTENT_TYPE                  # a coding nobody asked for
+    opener = zlib.decompressobj(zlib.MAX_WBITS | 16) if codings else None
+    body = bytearray()
+    async for piece in response.aiter_raw():
+        if opener is not None:
+            piece = _opened(opener, piece, most - len(body))
+            if piece is None:
+                raise httpx.DecodingError("a page that is not the gzip it says it is")
+        body += piece
+        if len(body) > most:
+            return b"", REASON_TOO_LARGE
+        if opener is not None and opener.eof:
+            break                                        # what comes after the end is not the page
+    return bytes(body), ""
+
+
+def _decoded(body: bytes, charset: str) -> str:
+    """``body`` as text in the charset the page names, or in UTF-8 when that is not one."""
+    try:
+        if codecs.lookup(charset).name not in _NOT_CHARSETS:
+            return body.decode(charset, errors="replace")
+    except LookupError:
+        pass
+    return body.decode("utf-8", errors="replace")
+
+
 async def _download(access: WebFetchAccess, url: str) -> _Page:
     resolve = access.resolver or system_resolver
     redirects = 0
@@ -389,7 +439,7 @@ async def _download(access: WebFetchAccess, url: str) -> _Page:
         pinned = urlunsplit((scheme, _netloc(addresses[0], port, scheme),
                              parts.path or "/", parts.query, ""))
         host_header = host if port == (443 if scheme == "https" else 80) else f"{host}:{port}"
-        headers = {"Host": host_header, "User-Agent": USER_AGENT,
+        headers = {"Host": host_header, "User-Agent": USER_AGENT, "Accept-Encoding": "gzip",
                    "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9"}
         extensions = {"sni_hostname": host} if scheme == "https" else {}
         # A fresh client per hop: no cookie a response sets travels to the next request.
@@ -416,19 +466,13 @@ async def _download(access: WebFetchAccess, url: str) -> _Page:
                 declared = response.headers.get("content-length", "")
                 if declared.isdigit() and int(declared) > access.max_bytes:
                     raise _Refused(REASON_TOO_LARGE, host, redirects)
-                body = bytearray()
-                async for chunk in response.aiter_bytes():
-                    body.extend(chunk)
-                    if len(body) > access.max_bytes:
-                        raise _Refused(REASON_TOO_LARGE, host, redirects)
+                body, refused = await _read_body(response, access.max_bytes)
+                if refused:
+                    raise _Refused(refused, host, redirects)
                 charset = response.charset_encoding or "utf-8"
             finally:
                 await response.aclose()
-        try:
-            decoded = bytes(body).decode(charset, errors="replace")
-        except LookupError:
-            decoded = bytes(body).decode("utf-8", errors="replace")
-        text, extractor = extract_text(decoded, content_type)
+        text, extractor = extract_text(_decoded(body, charset), content_type)
         return _Page(url=url, host=host, content_type=content_type,
                      text=text[:MAX_CHARS_CEILING], extractor=extractor, redirects=redirects)
 

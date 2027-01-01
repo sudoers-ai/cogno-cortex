@@ -9,10 +9,12 @@ how a test proves that a refused fetch never connected.
 
 from __future__ import annotations
 
+import gzip
 import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import unquote
 
 _LOCK = threading.Lock()
 _COUNT = {"n": 0}
@@ -55,6 +57,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/plain.txt":
             return self._send(200, "Ferry office: open from 08:00.\n".encode(),
                               "text/plain; charset=utf-8")
+        if path.startswith("/charset/"):
+            return self._send(200, "Café do porto: abre às 8h.".encode(),
+                              f"text/plain; charset={unquote(path.rsplit('/', 1)[1])}")
         if path == "/latin1":
             return self._send(200, "<p>Café do porto</p>".encode("latin-1"),
                               "text/html; charset=iso-8859-1")
@@ -78,6 +83,16 @@ class Handler(BaseHTTPRequestHandler):
                      f"cookie={self.headers.get('Cookie', '')}",
                      f"authorization={self.headers.get('Authorization', '')}"]
             return self._send(200, "\n".join(lines).encode(), "text/plain")
+        if path == "/asked":
+            return self._send(200, self.headers.get("Accept-Encoding", "").encode(), "text/plain")
+        if path.startswith("/packed/"):      # /packed/<the coding it names>/<how long it is when opened>
+            _, _, coding, size = path.split("/")
+            return self._send(200, gzip.compress(b"x" * int(size)), "text/plain",
+                              [("Content-Encoding", unquote(coding))])
+        if path == "/packed-page":
+            return self._send(200, gzip.compress(PAGE), headers=[("Content-Encoding", "gzip")])
+        if path == "/packed-wrong":
+            return self._send(200, PAGE, headers=[("Content-Encoding", "gzip")])
         if path == "/image.png":
             return self._send(200, b"\x89PNG\r\n\x1a\n", "image/png")
         if path == "/json":

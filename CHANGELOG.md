@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Security
+- **`web_fetch` counts a page as it opens.** The limit of 2 MB holds while a page is being read. A page is asked for in
+  gzip, and one in another coding is refused as `content_type`. A page under the limit reads as it did, and no answer a
+  model reads changed.
+- **A page that names a charset no page is written in is read as UTF-8**, as one that names an unknown charset is.
+
 ### Added
 - **`cogno_cortex.documents.did_you_mean`** (extra `documents`): «Did you mean: A / B?» after a search of a
   company's documents that found nothing, and the reading of the answer. The name of a document says that it

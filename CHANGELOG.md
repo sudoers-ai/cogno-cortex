@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Changed
+- **The little words of a title and of a question come from `cogno_homeo.vocabulary`**, which several packages read,
+  and the package depends on `cogno-homeo>=0.1.3,<0.2`; `cogno-synapse` already brought it. The words are the same, and
+  so is every answer, but for `ShadowLimits(ceiling_s=…)` with an integer no float can hold, which is refused.
+
 ### Security
 - **`web_fetch` counts a page as it opens.** The limit of 2 MB holds while a page is being read. A page is asked for in
   gzip, and one in another coding is refused as `content_type`. A page under the limit reads as it did, and no answer a

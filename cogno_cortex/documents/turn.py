@@ -30,6 +30,8 @@ from cogno_anima.security.prompt_guard import sanitize_untrusted
 from cogno_anima.tools import bind_delegated
 from cogno_anima.types import ToolResult
 from cogno_engram.textfold import fold
+from cogno_homeo.vocabulary.names import (A_EN, A_PLURAL_PT, A_PT, AND_EN, AND_PT, IN_PT, OF_EN, OF_PT, THE_EN,
+                                          THE_PT)
 
 from cogno_cortex.dispatcher import build_dispatcher
 from cogno_cortex.documents.readers import ReaderRules, owner_key, sealed
@@ -312,10 +314,8 @@ def _flat(value: Any) -> str:
 
 #: Words that name nothing, in the two languages titles are written in here. Folded. A word shared only
 #: through one of these is no sign of a title; a number is, so there is none.
-_FUNCTION_WORDS = frozenset(
-    "an and at by for in of on or the to with "
-    "a ao aos as ate com da das de do dos e em entre na nas no nos o os ou para por que sem se sobre um uma "
-    "umas uns".split())
+_FUNCTION_WORDS = (A_EN | THE_EN | OF_EN | AND_EN | THE_PT | A_PT | A_PLURAL_PT | OF_PT | IN_PT | AND_PT | frozenset(
+    "at by for in on or to with ao aos ate com entre nas nos ou para por que sem se sobre".split()))
 _WORD = re.compile(r"[a-z0-9]+")
 
 

@@ -9,11 +9,16 @@ CONTROL, the same fetch with the one fact flipped, where the count does move.
 from __future__ import annotations
 
 import asyncio
+import gzip
 import ipaddress
 import logging
+import random
 import sys
+import tracemalloc
 import types
+from urllib.parse import quote
 
+import httpx
 import pytest
 
 from cogno_anima.security.prompt_guard import parses_as_tool_call
@@ -128,6 +133,14 @@ async def test_plain_text_and_a_declared_charset(server):
     assert res.ok and "Ferry office: open from 08:00." in res.payload
     res = await run(access(server), url(server, "/latin1"))
     assert res.ok and "Café do porto" in res.payload
+
+
+@pytest.mark.parametrize("name", ["utf-8", "UTF8", "no-such-charset", "punycode", "PunyCode", "idna", "undefined",
+                                  "base64"])
+async def test_a_name_that_is_no_charset_reads_as_utf_8(server, name):
+    """A page is read in the charset it names when that is one, and in UTF-8 otherwise."""
+    res = await run(access(server), url(server, f"/charset/{name}"))
+    assert res.ok and "Café do porto: abre às 8h." in res.payload
 
 
 async def test_max_chars_cuts_and_is_bounded(server, monkeypatch):
@@ -304,6 +317,126 @@ async def test_a_smaller_byte_ceiling_is_honoured(server):
     assert not (await run(acc, url(server, "/page.html"))).ok
     assert acc.records[0].reason == REASON_TOO_LARGE
     assert (await run(access(server), url(server, "/page.html"))).ok          # CONTROL
+
+
+# ── a page that comes compressed ───────────────────────────────────────────────────
+
+MIB = 1024 * 1024
+LIMIT = 100_000
+
+
+async def test_a_page_is_asked_for_in_gzip(server):
+    assert (await run(access(server), url(server, "/asked"))).payload.endswith("\n\ngzip")
+
+
+async def test_a_page_in_gzip_reads_as_the_page(server):
+    plain, packed = [await run(access(server), url(server, path)) for path in ("/page.html", "/packed-page")]
+    assert packed.ok and packed.payload.replace("/packed-page", "/page.html") == plain.payload
+
+
+@pytest.mark.parametrize("size, read", [(0, True), (1, True), (LIMIT - 1, True), (LIMIT, True), (LIMIT + 1, False),
+                                        (100 * LIMIT, False)],
+                         ids=["nothing", "a byte", "one under", "the limit", "one over", "far over"])
+async def test_a_page_is_counted_as_it_opens(server, size, read):
+    acc = access(server, max_bytes=LIMIT)
+    res = await run(acc, url(server, f"/packed/gzip/{size}"))
+    assert res.ok is read and ("x" * min(size, 5000) in res.payload) is read
+    assert (acc.records[0].outcome, acc.records[0].reason) == (
+        (OUTCOME_REFUSED, REASON_TOO_LARGE) if not read else (OUTCOME_RESULTS if size else OUTCOME_EMPTY, ""))
+
+
+@pytest.mark.parametrize("size, read", [(2 * MIB, True), (2 * MIB + 1, False)], ids=["the limit", "one over"])
+async def test_the_limit_nobody_lowered(server, size, read):
+    assert (await run(access(server), url(server, f"/packed/gzip/{size}"))).ok is read
+
+
+async def test_memory_stays_near_the_limit_while_a_page_is_opened(server):
+    acc, target = access(server), url(server, f"/packed/gzip/{64 * MIB}")
+    tracemalloc.start()
+    try:
+        await run(acc, target)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert acc.records[0].reason == REASON_TOO_LARGE and peak < 8 * MIB
+
+
+@pytest.mark.parametrize("coding", ["GZIP", "gzip, identity", "a-word, gzip"])
+async def test_gzip_is_opened_however_it_is_named(server, coding):
+    res = await run(access(server), url(server, f"/packed/{quote(coding)}/300"))
+    assert res.ok and "x" * 300 in res.payload
+
+
+@pytest.mark.parametrize("coding", ["br", "zstd", "deflate", "gzip, gzip", "gzip, br", "Br"])
+async def test_a_page_in_a_coding_nobody_asked_for_is_refused(server, coding):
+    acc = access(server)
+    res = await run(acc, url(server, f"/packed/{quote(coding)}/300"))
+    assert not res.ok and acc.records[0].reason == REASON_CONTENT_TYPE
+    assert "only HTML and plain text are read" in res.payload
+
+
+async def test_a_page_that_is_not_the_gzip_it_says_is_a_failed_fetch(server, caplog):
+    acc = access(server)
+    res = await run(acc, url(server, "/packed-wrong"))
+    assert (acc.records[0].outcome, acc.records[0].reason) == (OUTCOME_FAILED, "DecodingError")
+    assert res.evidence == ["web_fetch:failed DecodingError"]
+    assert [r.getMessage() for r in caplog.records if r.name == wf.__name__] == [
+        "event=web_fetch_failed error=DecodingError"]
+
+
+class Pieces(httpx.AsyncByteStream):
+    def __init__(self, body: bytes, size: int) -> None:
+        self._pieces = [body[i:i + size] for i in range(0, len(body), size)]
+
+    async def __aiter__(self):
+        for piece in self._pieces:
+            yield piece
+
+
+NOISE = random.Random(7).randbytes(5000)
+
+
+def answer(coding, sent, size) -> httpx.Response:
+    headers = {} if coding is None else {"content-encoding": coding}
+    return httpx.Response(200, headers=headers, stream=Pieces(sent, size))
+
+
+@pytest.mark.parametrize("size", [1, 7, 1000, 65536])
+@pytest.mark.parametrize("coding, sent", [
+    (None, b""), (None, NOISE), ("identity", NOISE), ("gzip", b""), ("gzip", gzip.compress(b"")),
+    ("gzip", gzip.compress(NOISE)), ("gzip", gzip.compress(bytes(300_000)))],
+    ids=["nothing", "plain", "identity", "gzip of nothing sent", "gzip of nothing", "gzip", "gzip zeros"])
+async def test_what_is_read_is_what_the_client_reads_by_itself(coding, sent, size):
+    """Under the limit nothing changed: the same answer, read by ``httpx`` alone, gives the same bytes."""
+    assert await wf._read_body(answer(coding, sent, size), 2 * MIB) == (await answer(coding, sent, size).aread(), "")
+
+
+async def test_a_gzip_ends_where_it_says_and_one_cut_short_gives_what_came():
+    """What follows its end, another gzip included, is not the page."""
+    one = gzip.compress(b"one")
+    for more in (gzip.compress(b"two"), NOISE):
+        assert await wf._read_body(answer("gzip", one + more, 7), LIMIT) == (b"one", "")
+    begun, refused = await wf._read_body(answer("gzip", gzip.compress(NOISE)[:3000], 7), LIMIT)
+    assert refused == "" and len(begun) > 2000 and NOISE.startswith(begun)
+
+
+async def test_nothing_is_read_after_the_end_of_a_page():
+    """The reading is over when the page is."""
+    packed, taken = gzip.compress(b"one"), []
+
+    class Endless(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            for piece in (packed, *[bytes(1000)] * 50):
+                taken.append(len(piece))
+                yield piece
+    got = httpx.Response(200, headers={"content-encoding": "gzip"}, stream=Endless())
+    assert await wf._read_body(got, LIMIT) == (b"one", "") and taken == [len(packed)]
+
+
+async def test_a_page_that_goes_over_by_its_last_byte():
+    """The limit is over the whole page, and not over one piece of it."""
+    stored = gzip.compress(bytes(LIMIT + 1), 0)          # not made any smaller, so each byte opens into one
+    assert await wf._read_body(answer("gzip", stored, 1), LIMIT) == (b"", REASON_TOO_LARGE)
 
 
 async def test_a_slow_site_times_out(server):

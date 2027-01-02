@@ -85,8 +85,8 @@ Checked before any byte is requested, and again on every redirect hop:
 | EVERY address it resolves to is public (`is_global`, not multicast; IPv4-mapped IPv6 and NAT64 — `64:ff9b::/96`, `64:ff9b:1::/48` — read as the IPv4 they embed) | `address` |
 | at most 3 redirects, each with a `Location` | `redirects` |
 | status below 400 | `status` |
-| `Content-Type` is `text/html`, `text/plain` or `application/xhtml+xml` | `content_type` |
-| at most 2 MB, counted decoded, read in a stream | `too_large` |
+| `Content-Type` is `text/html`, `text/plain` or `application/xhtml+xml`, sent plain or in gzip, which is what is asked for | `content_type` |
+| at most 2 MB, counted as the page opens | `too_large` |
 | the whole call within 10 s | `timeout` |
 
 The connection goes to the address that was CHECKED: the URL is rewritten to that address, the

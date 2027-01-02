@@ -20,7 +20,6 @@ candidate or of a name.
 
 from __future__ import annotations
 
-import math
 import re
 import time
 from collections.abc import AsyncIterator, Callable, Iterator, Sequence
@@ -34,6 +33,7 @@ from cogno_engram.lexical import (DECISION_ERROR, DECISION_PARTIAL, MAX_CANDIDAT
                                   anchor, decide, graph_candidates, memory_candidates, rank, render,
                                   speaks_of_self, terms, variants)
 from cogno_engram.textfold import fold
+from cogno_homeo.vocabulary.figures import finite
 
 __all__ = ["PHASES", "PHASE_ANCHORS", "PHASE_EMBED", "PHASE_NONE", "PHASE_POOL", "PHASE_QUERY",
            "Gathered", "KnowledgeShadow", "PhasedPool", "SHADOW_CLOCK", "ShadowClock", "ShadowLimits", "anchor_walk",
@@ -72,8 +72,8 @@ class ShadowLimits:
     candidates: int = MAX_CANDIDATES
 
     def __post_init__(self) -> None:
-        if (isinstance(self.ceiling_s, bool) or not isinstance(self.ceiling_s, (int, float))
-                or not math.isfinite(self.ceiling_s) or self.ceiling_s < 0):
+        seconds = finite(self.ceiling_s)
+        if seconds is None or seconds < 0:
             raise ValueError("ceiling_s is a finite number of seconds")
         for name in ("nodes", "walk_depth", "baseline_nodes", "memories", "anchors", "anchor_depth",
                      "material_bytes", "candidates"):

@@ -23,7 +23,7 @@ SKILL.md + BaseTool ─▶ SkillRegistry.rank(NER tags) ─▶ CortexDispatcher
 ## Install
 
 ```bash
-pip install cogno-cortex      # pulls cogno-anima + cogno-synapse + pydantic
+pip install cogno-cortex      # pulls cogno-anima + cogno-synapse + cogno-homeo + pydantic
 ```
 
 > The sibling cogno libs (`cogno-anima`, `cogno-synapse`, `cogno-homeo`) are on PyPI,

@@ -50,6 +50,8 @@ from cogno_anima.security.detector import default_detector
 from cogno_anima.stages.scope_options import EVIDENCE_PREFIX, GENERIC_SUBJECT_WORDS, MAX_ASKED_CHARS
 from cogno_engram.lexical import terms
 from cogno_engram.textfold import fold
+from cogno_homeo.vocabulary.figures import finite as _finite
+from cogno_homeo.vocabulary.names import OF_EN, OF_ES, OF_PT
 
 from cogno_cortex.documents.readers import ReaderRules, owner_key, sealed
 from cogno_cortex.documents.turn import _is_name, _one_line, _reader
@@ -330,16 +332,6 @@ def shared_words(query: str, entries: "Iterable[tuple[str, str]]", said: str = "
     if len(options) == 1 or options[0].score > options[1].score:
         return NamesFound("sure", options[0], tuple(options))
     return NamesFound("ask", None, tuple(options))
-
-
-def _finite(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    try:
-        number = float(value)
-    except OverflowError:
-        return None
-    return number if math.isfinite(number) else None
 
 
 def _search(query: str, names: "Sequence[str]", search_name: Optional[SearchName], said: str,
@@ -739,7 +731,7 @@ _PAUSES = frozenset(",;!?\n")
 _ORDINAL_ENDS = frozenset("th st nd rd o er ra ro era ero da do".split())
 #: The words between a name and its number: «level no. 2», «level of 1999».
 _SIGN_WORDS = frozenset("n no number numero".split())
-_OF_WORDS = frozenset("of de do da dos das del".split())
+_OF_WORDS = OF_EN | OF_PT | OF_ES
 #: The words of an answer that say nothing of WHICH. These tables too are in English, Portuguese and Spanish.
 _ANSWER_WORDS = terms("yes ok please thanks want prefer have need one number quero queria prefiro escolho "
                       "preciso favor obrigado numero si quiero prefiero tengo necesito gracias el los las",
